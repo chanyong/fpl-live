@@ -120,7 +120,7 @@ describe("createSupabaseAiStore", () => {
     expect(call.url).toBe("https://db.example/rest/v1/rpc/ai_start_job");
     expect(call.body).toMatchObject({
       p_entry_id: 4300767, p_target_gw: 12, p_locale: "ko", p_kind: "manual", p_reserve_usd: 0.88,
-      p_month_cap_usd: 40, p_day_cap_usd: 5, p_day_call_cap: 10, p_max_generations: 3, p_manual_per_day: 1
+      p_month_cap_usd: 30, p_day_cap_usd: 5, p_day_call_cap: 10, p_max_generations: 3, p_manual_per_day: 1
     });
     expect((call.init.headers as Record<string, string>).Authorization).toBe("Bearer svc-key");
   });

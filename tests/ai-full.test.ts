@@ -364,16 +364,16 @@ describe("the full-AI flow", () => {
     const { deps, jobs } = makeDeps({ input: ranking, fullInput: full, client, store });
     await askFull(deps);
     await settle(jobs);
-    store.monthUsageOverride = 32;
+    store.monthUsageOverride = 24;
     // The same question: the stored answer, no call.
     expect((await askFull(deps, true)).status).toBe("done");
-    // A changed input would need a new call: refused at 80% ($32 of $40), nothing reserved.
+    // A changed input would need a new call: refused at 80% ($24 of $30), nothing reserved.
     const changed: FullInput = { ...full, inputHash: "another-hash", basis: { ...full.basis, inputHash: "another-hash" } };
     const second = makeDeps({ input: ranking, fullInput: changed, client, store });
     expect(await askFull(second.deps, true)).toEqual({ status: "limit", reason: "month", previous: expect.objectContaining({ generation: 1 }) });
     expect(client.calls).toBe(1);
     expect(store.startCalls).toBe(1);
-    store.monthUsageOverride = 31.99;
+    store.monthUsageOverride = 23.99;
     expect((await askFull(second.deps, true)).status).toBe("pending");
   });
 

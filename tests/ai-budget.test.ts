@@ -21,7 +21,7 @@ describe("constants", () => {
   it("pins the decided values", () => {
     expect(AI_MODEL_ID).toBe("claude-fable-5-2");
     expect(ALLOWED_ENTRY_IDS).toEqual([4300767]);
-    expect(MONTHLY_CAP_USD).toBe(40);
+    expect(MONTHLY_CAP_USD).toBe(30);
     expect(DAILY_CAP_USD).toBe(5);
     expect(DAILY_CALL_CAP).toBe(10);
     expect(AI_MAX_TOKENS).toBe(16_000);
@@ -56,7 +56,7 @@ describe("cost per call", () => {
 
   it("how many calls fit: the daily cap is reached by the dollar limit before the monthly one", () => {
     expect(Math.floor(DAILY_CAP_USD / maxCostPerCallUsd())).toBe(5);
-    expect(Math.floor(MONTHLY_CAP_USD / maxCostPerCallUsd())).toBe(46);
+    expect(Math.floor(MONTHLY_CAP_USD / maxCostPerCallUsd())).toBe(34);
   });
 });
 

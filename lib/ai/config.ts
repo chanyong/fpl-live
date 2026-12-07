@@ -50,7 +50,7 @@ export const FULL_INPUT_TOKEN_CEILING = 36_000;
 export const FULL_MAX_TOKENS = 20_000;
 
 /** Caps, enforced inside the database (db/migrations/0002). Every call counts: trials, failures, truncations, retries. */
-export const MONTHLY_CAP_USD = 40;
+export const MONTHLY_CAP_USD = 30;
 export const DAILY_CAP_USD = 5;
 export const DAILY_CALL_CAP = 10;
 
