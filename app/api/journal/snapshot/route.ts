@@ -65,7 +65,7 @@ function createSource(): FplSource {
 }
 
 /**
- * Called by the GitHub Actions cron twice a day. Protected by the JOURNAL_CRON_SECRET header.
+ * Called by the GitHub Actions cron every 2 hours. Protected by the JOURNAL_CRON_SECRET header.
  *
  * `?mode=backfill` re-fills snapshots saved before issue #27 with the player ledger and results.
  * It is a dry run (reports only) unless `&write=1` is also given. Optional `&gws=1,2` and `&limit=N`.

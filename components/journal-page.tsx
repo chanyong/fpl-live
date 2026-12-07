@@ -15,6 +15,7 @@ import { applySavedLoginId, readSavedLoginId } from "@/lib/saved-login-id";
 import { passwordTooLong } from "@/lib/journal/password";
 import { consumeAuthHash } from "@/lib/journal/recovery";
 import type { JournalNotes } from "@/lib/journal/types";
+import type { ProvisionalWeek } from "@/lib/journal/provisional";
 
 type Entries = {
   email: string;
@@ -528,6 +529,22 @@ function Journal({ entries, focusGw, onLogout, onReload }: { entries: Entries; f
     card?.querySelector("textarea")?.focus({ preventScroll: true });
   }, [focusGw, focusSaved]);
 
+  // Issue #89: the running gameweek, shown above the saved weeks until FPL finishes it. Never saved as a journal week.
+  const [provisional, setProvisional] = useState<ProvisionalWeek | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/journal/provisional", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { provisional?: ProvisionalWeek | null } | null) => {
+        const week = data?.provisional;
+        if (!cancelled && week && Array.isArray(week.starters) && typeof week.gw === "number") setProvisional(week);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   async function logout() {
     await fetch("/api/journal/logout", { method: "POST" });
     onLogout();
@@ -542,6 +559,7 @@ function Journal({ entries, focusGw, onLogout, onReload }: { entries: Entries; f
         </button>
       </div>
       <TeamRow teamId={entries.teamId} nextChangeAt={entries.nextTeamChangeAt ?? null} onChanged={onReload} />
+      {provisional && !entries.snapshots.some((item) => item.gw === provisional.gw) && <ProvisionalCard week={provisional} />}
       {focusGw !== null && !focusSaved && (
         <p role="status" className="mt-4 text-body">
           {tr(
@@ -552,7 +570,7 @@ function Journal({ entries, focusGw, onLogout, onReload }: { entries: Entries; f
       )}
       {entries.snapshots.length === 0 ? (
         <p className="mt-6 text-body text-[var(--muted)]">
-          {tr("아직 저장된 주가 없습니다. 게임위크가 끝나면 하루 두 번 도는 자동 저장이 채웁니다.", "No weeks saved yet. The twice-daily job fills in each gameweek once it finishes.")}
+          {tr("아직 저장된 주가 없습니다. 게임위크가 끝나고 FPL이 확정하면 자동 저장이 채웁니다(2시간마다 확인).", "No weeks saved yet. Each gameweek is saved automatically after FPL confirms it (checked every 2 hours).")}
         </p>
       ) : (
         <ul className="mt-6 space-y-6">
@@ -568,6 +586,57 @@ function Journal({ entries, focusGw, onLogout, onReload }: { entries: Entries; f
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+function ProvisionalCard({ week }: { week: ProvisionalWeek }) {
+  const { tr } = useLocale();
+  const awaiting = week.state === "awaiting_final";
+  const row = (card: ProvisionalWeek["starters"][number]) => (
+    <li key={card.elementId} className="flex items-center justify-between gap-2 py-1">
+      <span className="min-w-0 truncate">
+        {card.webName}
+        {card.isCaptain ? " (C)" : card.isViceCaptain ? " (V)" : ""}
+        <span className="ml-1 text-meta text-[var(--muted)]">{card.teamShortName}</span>
+      </span>
+      <span className="shrink-0 tabular-nums font-semibold">{card.livePoints}</span>
+    </li>
+  );
+  return (
+    <section id={`provisional-gw-${week.gw}`} aria-label={tr("잠정 집계", "Provisional")} className="mt-6 rounded-md border border-dashed border-[var(--accent)] bg-[var(--surface)] p-3 md:p-4">
+      <h2 className="flex flex-wrap items-baseline gap-x-2 text-title-lg font-semibold">
+        <span>GW{week.gw}</span>
+        <span className="tabular-nums">
+          {week.points}
+          {tr("점", " pts")}
+          {week.transferCost > 0 ? ` (-${week.transferCost})` : ""}
+        </span>
+        <span className="rounded-md border border-[var(--accent)] px-2 py-0.5 text-meta font-semibold text-[var(--accent)]">{tr("잠정", "Provisional")}</span>
+      </h2>
+      <p role="status" className="mt-2 text-body">
+        {awaiting
+          ? tr(
+              "경기는 모두 끝났고 FPL 공식 확정을 기다리는 중입니다. 잠정 집계 · FPL 공식 확정 후 일지가 저장되고 쓸 수 있습니다.",
+              "All matches are over; waiting for FPL to confirm the gameweek. Provisional tally · the journal is saved and opens for writing after FPL confirms."
+            )
+          : tr(
+              `경기 진행 중입니다(${week.fixturesEnded}/${week.fixturesTotal}경기 종료). 잠정 집계 · FPL 공식 확정 후 일지가 저장됩니다.`,
+              `Matches in progress (${week.fixturesEnded}/${week.fixturesTotal} finished). Provisional tally · the journal is saved after FPL confirms.`
+            )}
+      </p>
+      <details className="mt-2">
+        <summary className="cursor-pointer rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-body font-semibold">
+          {tr("선수별 잠정 점수", "Provisional points by player")}
+        </summary>
+        <ul className="mt-2 divide-y divide-[var(--border)] text-body">{week.starters.map(row)}</ul>
+        {week.bench.length > 0 && (
+          <>
+            <p className="mt-3 text-meta font-semibold text-[var(--muted)]">{tr("벤치", "Bench")}</p>
+            <ul className="divide-y divide-[var(--border)] text-body">{week.bench.map(row)}</ul>
+          </>
+        )}
+      </details>
     </section>
   );
 }

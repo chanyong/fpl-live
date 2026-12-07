@@ -137,7 +137,7 @@ export function buildProvisionalBonusByElement(fixtures: FixtureWithStats[]) {
   return bonusMap;
 }
 
-function toScoringContext(args: {
+export function toScoringContext(args: {
   elements: ElementSummary[];
   teams: TeamSummary[];
   liveElements: Array<{ id: number; stats: { minutes: number; total_points: number; bonus: number; bps: number } }>;

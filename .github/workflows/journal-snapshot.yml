@@ -1,11 +1,11 @@
 name: journal-snapshot
 
-# 주간 일지 자동 저장 (이슈 #21). 하루 2회 호출하면, 끝난 게임위크 중 저장 안 된 주만 채운다.
+# 주간 일지 자동 저장 (이슈 #21). 2시간마다(이슈 #89: 확정 뒤 최대 12시간 걸리던 것을 2시간으로) 호출하면, 끝난 게임위크 중 저장 안 된 주만 채운다.
 # 필요한 저장소 시크릿: JOURNAL_CRON_SECRET, JOURNAL_SNAPSHOT_URL (예: https://<사이트>/api/journal/snapshot)
 on:
   schedule:
-    - cron: "0 6 * * *"
-    - cron: "0 18 * * *"
+    # 호출 1번 = FPL 2회(bootstrap, fixtures). 저장할 주가 없으면 회원별 FPL 호출은 없다.
+    - cron: "7 */2 * * *"
   workflow_dispatch:
 
 concurrency:
