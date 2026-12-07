@@ -206,7 +206,7 @@ npm run build
 ## 2026-11-22 AI 추천 층 (#43 2·3단계, 화면은 다음 PR)
 - 기본 **꺼짐**. 켜지려면 `AI_RECOMMEND_ENABLED=true`(정확히 이 값) + `ANTHROPIC_API_KEY` + `SUPABASE_URL`·`SUPABASE_SERVICE_ROLE_KEY`가 모두 있어야 한다. 하나라도 없으면 규칙 기반 결과만(`/api/entry-ai`는 `{status:"disabled"}`). 값은 코드·이슈·로그에 남기지 않는다.
 - **끄는 법**: Railway에서 `AI_RECOMMEND_ENABLED`를 지우거나 `false`로 바꾼다(재시작 필요). 급하면 Anthropic 콘솔에서 키를 폐기한다(호출은 `api_auth`로 실패하고 예약 금액만 남는다).
-- **상수 위치**: `lib/ai/config.ts` 한 파일. 허용 팀 `ALLOWED_ENTRY_IDS`(지금 4300767만), 월 상한 `MONTHLY_CAP_USD`(40), 일 상한 `DAILY_CAP_USD`(5)·`DAILY_CALL_CAP`(10), 모델 ID·단가·`AI_MAX_TOKENS`·`AI_EFFORT`, 키당 세대 수 `MAX_GENERATIONS_PER_KEY`(3). 상한을 올리면 건당 예약액(`lib/ai/budget.ts#maxCostPerCallUsd`, 지금 $0.864 = 입력 28,000자를 1자 1토큰으로 본 $0.224 + 출력 16,000토큰 $0.64. 11-22 첫 실제 호출: 약 20,650자가 14,158토큰, 출력 2,422토큰, 실제 $0.21)과 DB 함수 인자는 코드에서 넘기므로 함수 수정은 필요 없다.
+- **상수 위치**: `lib/ai/config.ts` 한 파일. 허용 팀 `ALLOWED_ENTRY_IDS`(지금 4300767만), 월 상한 `MONTHLY_CAP_USD`(30), 일 상한 `DAILY_CAP_USD`(5)·`DAILY_CALL_CAP`(10), 모델 ID·단가·`AI_MAX_TOKENS`·`AI_EFFORT`, 키당 세대 수 `MAX_GENERATIONS_PER_KEY`(3). 상한을 올리면 건당 예약액(`lib/ai/budget.ts#maxCostPerCallUsd`, 지금 $0.864 = 입력 28,000자를 1자 1토큰으로 본 $0.224 + 출력 16,000토큰 $0.64. 11-22 첫 실제 호출: 약 20,650자가 14,158토큰, 출력 2,422토큰, 실제 $0.21)과 DB 함수 인자는 코드에서 넘기므로 함수 수정은 필요 없다.
 - **DB**: `db/migrations/0002_ai_recommendations.sql`(롤백 `.rollback.sql`). 표 3개(`ai_recommendations` 작업·결과, `ai_usage` 사용량, `ai_recommendation_log` 추천 기록 — 5단계에서 쓴다)와 상한 집행 함수(`ai_start_job`, `ai_reserve_usage`). **운영 DB에 먼저 적용(관제 창, L2)한 뒤 PR 병합.** 표가 없으면 호출 전에 읽기가 실패해 호출하지 않는다(fail closed).
 - 흐름: `POST /api/entry-ai`(저장본 있으면 그대로, 없으면 작업 생성 + 호출 전 DB 예약 후 202) → 서버가 같은 프로세스에서 스트리밍으로 받아 검증된 완성본만 저장 → `GET /api/entry-ai?entryId=&locale=`로 상태(`none|pending|done|failed|disabled|not_allowed|limit`). 백그라운드 자동 실행·cron 없음. 15분 넘게 running인 작업은(호출 1건 기한 6분 × 최대 2건 + 여유 3분) 조회 때 failed로 정리되고 그 예약 금액은 누적에 남는다.
 - 사용량 확인(콘솔 대신 DB): `select date_trunc('month', created_at), sum(cost_usd) from ai_usage group by 1;`
@@ -233,7 +233,7 @@ npm run build
 ## 2026-11-23 '전체 AI 이용' (#85)
 - 'AI 의견'의 '다시 분석' 앞 체크박스(기본 꺼짐, 브라우저에 기억 `fpl-ai-full`). 켜고 분석하면 AI가 선발 11·벤치 순서·캡틴/부캡틴·포메이션·이적(0~2명 또는 칩)을 직접 고르고 선수마다 근거를 낸다. `GET/POST /api/entry-ai`에 `mode=full`.
 - **서버 규칙 검증**(`lib/ai/full-schema.ts#validateFullOutput`): 칩 사용 가능, 칩 없으면 이적 2명 이하, 15명 구성 2/5/5/3, 같은 팀 3명, 예산(판매가 합 + 은행 ≥ 영입 현재가 합), 선발 11·포메이션, 벤치 첫째 GK, 캡틴·부캡틴 선발, 선수별 근거 완비, 문장 규칙(숫자·마크업 금지). 감점은 서버가 계산. 위반이면 1회 재요청, 또 위반이면 규칙 엔진 최선안으로 대체하고 '검증 실패' 표시.
-- **비용**: 별도 예약 `maxCostFullCallUsd` = $1.088(입력 36,000 + 출력 20,000 토큰 상한, `lib/ai/config.ts`). 일 $5·월 $40·일 10회 상한은 그대로. 예상 실비용 1회 약 $0.3(입력 약 15k·출력 약 4k 토큰 가정; 실제 호출 전이라 확인 못 함). 월 80% 근처면 체크박스 비활성.
+- **비용**: 별도 예약 `maxCostFullCallUsd` = $1.088(입력 36,000 + 출력 20,000 토큰 상한, `lib/ai/config.ts`). 일 $5·월 $30·일 10회 상한은 그대로. 예상 실비용 1회 약 $0.3(입력 약 15k·출력 약 4k 토큰 가정; 실제 호출 전이라 확인 못 함). 월 80% 근처면 체크박스 비활성.
 - **저장**: 새 마이그레이션 없음. 같은 `ai_recommendations` 표·키에 `basis.mode="full"`로 저장(`lib/ai/store.ts#jobModeOf`). 키당 진행 1개·세대 3회·수동 하루 1회를 두 모드가 같이 쓴다. 같은 입력 해시의 검증된 답이 있으면 '다시 분석'도 호출 없이 재사용.
 - **전체 AI 한도**: 월 사용액이 80%를 넘으면 화면의 체크박스가 꺼지고, 서버도 `mode=full` 새 호출을 `limit/month`로 거절한다(`lib/ai/full-flow.ts`, 저장된 답 읽기는 그대로).
 - **되돌릴 때**: 이 PR을 revert하면 옛 `latest()`가 `basis.mode="full"` 행을 순위 답으로 읽어 그 GW·언어의 AI 의견 화면이 깨질 수 있다. 되돌리기 전에 해당 GW의 full 행을 지우거나 다음 GW까지 기다린다(운영 DB 쓰기는 관제 창, L2).

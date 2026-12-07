@@ -37,14 +37,14 @@ const at = (usage: number) => {
 
 describe("readBudgetNotice", () => {
   it("is null just under 80% of the month's cap and near_limit from 80% on", async () => {
-    expect(MONTHLY_CAP_USD).toBe(40);
+    expect(MONTHLY_CAP_USD).toBe(30);
     expect(await readBudgetNotice(depsWith(at(0)))).toBeNull();
-    // 79.9% of 40 is 31.96; 80% is exactly 32.
-    expect(await readBudgetNotice(depsWith(at(31.96)))).toBeNull();
-    expect(await readBudgetNotice(depsWith(at(31.99)))).toBeNull();
-    expect(await readBudgetNotice(depsWith(at(32)))).toBe("near_limit");
-    expect(await readBudgetNotice(depsWith(at(40)))).toBe("near_limit");
-    expect(await readBudgetNotice(depsWith(at(48)))).toBe("near_limit");
+    // 79.9% of 30 is 23.97; 80% is exactly 24.
+    expect(await readBudgetNotice(depsWith(at(23.97)))).toBeNull();
+    expect(await readBudgetNotice(depsWith(at(23.99)))).toBeNull();
+    expect(await readBudgetNotice(depsWith(at(24)))).toBe("near_limit");
+    expect(await readBudgetNotice(depsWith(at(30)))).toBe("near_limit");
+    expect(await readBudgetNotice(depsWith(at(36)))).toBe("near_limit");
   });
 
   it("counts reserved and settled usage together, read from the usage rows", async () => {
@@ -53,16 +53,16 @@ describe("readBudgetNotice", () => {
       const started = await store.startJob({ entryId: TEAM, targetGw: 12 + i, locale: "ko", kind: "first", inputHash: "h", modelId: "m", modelVersion: "xp1", basis: {}, reserveUsd: 0.96 });
       expect(started.ok).toBe(true);
     }
-    // 33 dollars in the current month: past 80% of 40.
-    store.usage.forEach((row) => (row.cost = 11));
+    // 27 dollars in the current month: past 80% of 30.
+    store.usage.forEach((row) => (row.cost = 9));
     expect(await readBudgetNotice(depsWith(store))).toBe("near_limit");
-    store.usage.forEach((row) => (row.cost = 10));
+    store.usage.forEach((row) => (row.cost = 7));
     expect(await readBudgetNotice(depsWith(store))).toBeNull();
   });
 
   it("is null when there is no store or the read fails (a courtesy, never an error)", async () => {
     expect(await readBudgetNotice(makeDeps({ input, config: DISABLED, store: null, client: null }).deps)).toBeNull();
-    const failing = at(40);
+    const failing = at(30);
     failing.failOn = "month-usage";
     expect(await readBudgetNotice(depsWith(failing))).toBeNull();
   });
@@ -92,15 +92,15 @@ describe("GET /api/entry-ai carries budgetNotice", () => {
 
   it("near_limit at 80%, null below it, and never an amount", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    state.deps = depsWith(at(32));
+    state.deps = depsWith(at(24));
     expect(await (await GET(get())).json()).toEqual({ status: "none", budgetNotice: "near_limit" });
 
-    state.deps = depsWith(at(31.96));
+    state.deps = depsWith(at(23.97));
     expect(await (await GET(get())).json()).toEqual({ status: "none", budgetNotice: null });
   });
 
   it("is null when the usage cannot be read, and the status is still answered", async () => {
-    const failing = at(40);
+    const failing = at(30);
     failing.failOn = "month-usage";
     state.deps = depsWith(failing);
     const response = await GET(get());
@@ -111,7 +111,7 @@ describe("GET /api/entry-ai carries budgetNotice", () => {
   it("leaves the field out when the layer is off or the team is not allowed (nothing is read)", async () => {
     state.deps = makeDeps({ input, config: DISABLED, store: null, client: null }).deps;
     expect(await (await GET(get())).json()).toEqual({ status: "disabled" });
-    state.deps = depsWith(at(40));
+    state.deps = depsWith(at(30));
     const other = await GET(new NextRequest("http://localhost/api/entry-ai?entryId=5&locale=ko"));
     expect(await other.json()).toEqual({ status: "not_allowed" });
   });
