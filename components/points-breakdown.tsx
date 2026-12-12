@@ -5,13 +5,14 @@ import { useQuery } from "@tanstack/react-query";
 import { pointsLabel, pointsValueLabel } from "@/lib/player-metrics";
 import type { PlayerPointsFixture, PlayerPointsResponse } from "@/lib/types";
 import { useLocale } from "@/components/locale-provider";
+import { throwApiError } from "@/lib/api-error";
+import { FetchErrorNotice } from "@/components/fetch-error-notice";
 
 async function fetchPoints(elementId: number, gw: number, fallbackError: string) {
   const response = await fetch(`/api/player-points?elementId=${elementId}&gw=${gw}`);
 
   if (!response.ok) {
-    const payload = (await response.json()) as { error?: string };
-    throw new Error(payload.error ?? fallbackError);
+    return throwApiError(response, fallbackError);
   }
 
   return (await response.json()) as PlayerPointsResponse;
@@ -129,9 +130,11 @@ export function PointsBreakdown({
 
   if (query.error) {
     return (
-      <p className="rounded-md border border-red-200 bg-red-50 p-3 text-meta text-[var(--danger)]">
-        {(query.error as Error).message}
-      </p>
+      <FetchErrorNotice
+        error={query.error}
+        fallback={tr("득점 내역을 불러오지 못했습니다.", "Could not load the points breakdown.")}
+        className="p-3 text-meta"
+      />
     );
   }
 

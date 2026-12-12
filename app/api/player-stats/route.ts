@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPlayerStatsPayload } from "@/lib/player-stats";
 import { parseGw, parseLeagueId } from "@/lib/request-params";
+import { fplFailureResponse } from "@/lib/fpl-failure";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -31,9 +32,6 @@ export async function GET(request: NextRequest) {
       }
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to load player stats";
-
-    console.error("[player-stats]", error);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return fplFailureResponse("player-stats", error);
   }
 }

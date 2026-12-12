@@ -32,6 +32,8 @@ import {
   type LeagueView,
   type StandingsView
 } from "@/lib/league-views";
+import { throwApiError } from "@/lib/api-error";
+import { FetchErrorNotice } from "@/components/fetch-error-notice";
 
 async function fetchLeagueLive(leagueId: string, fallbackError: string, refresh = false) {
   const response = await fetch(
@@ -39,8 +41,7 @@ async function fetchLeagueLive(leagueId: string, fallbackError: string, refresh 
   );
 
   if (!response.ok) {
-    const payload = (await response.json()) as { error?: string };
-    throw new Error(payload.error ?? fallbackError);
+    return throwApiError(response, fallbackError);
   }
 
   return (await response.json()) as LeagueLiveResponse;
@@ -50,8 +51,7 @@ async function fetchRankChange(leagueId: string, fallbackError: string) {
   const response = await fetch(`/api/league-rank-change?leagueId=${leagueId}`);
 
   if (!response.ok) {
-    const payload = (await response.json()) as { error?: string };
-    throw new Error(payload.error ?? fallbackError);
+    return throwApiError(response, fallbackError);
   }
 
   return (await response.json()) as RankChangeResponse;
@@ -61,8 +61,7 @@ async function fetchPlayerStats(leagueId: string, fallbackError: string) {
   const response = await fetch(`/api/player-stats?leagueId=${leagueId}&gw=current`);
 
   if (!response.ok) {
-    const payload = (await response.json()) as { error?: string };
-    throw new Error(payload.error ?? fallbackError);
+    return throwApiError(response, fallbackError);
   }
 
   return (await response.json()) as PlayerStatsResponse;
@@ -201,7 +200,9 @@ export function LeagueDashboard({ leagueId, buildId }: { leagueId: string; build
                 ? tr(`GW ${rankChangeQuery.data.league.currentGw} 순위 기록`, `GW ${rankChangeQuery.data.league.currentGw} rank history`)
                 : playerStatsQuery.data
                   ? tr(`GW ${playerStatsQuery.data.league.currentGw} 선수 데이터`, `GW ${playerStatsQuery.data.league.currentGw} player data`)
-                  : tr("불러오는 중", "Loading")}
+                  : activeError
+                    ? ""
+                    : tr("불러오는 중", "Loading")}
           </p>
         </div>
 
@@ -229,9 +230,7 @@ export function LeagueDashboard({ leagueId, buildId }: { leagueId: string; build
       ) : null}
 
       {activeError ? (
-        <div className="rounded-md border border-red-200 bg-red-50 p-6 text-[var(--danger)]">
-          {(activeError as Error).message}
-        </div>
+        <FetchErrorNotice error={activeError} fallback={tr("데이터를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.", "Could not load the data. Please try again shortly.")} />
       ) : null}
 
       {query.data && query.data.rows.length === 0 ? (
@@ -355,11 +354,20 @@ export function LeagueDashboard({ leagueId, buildId }: { leagueId: string; build
             playerStatsQuery.data ? (
               <TeamsPanel outlook={playerStatsQuery.data} table={playerStatsQuery.data.table} />
             ) : (
-              <div className="mt-3 rounded-md border border-[var(--border)] bg-[var(--surface)] px-4 py-6 text-center text-body text-[var(--muted)]">
-                {playerStatsQuery.error
-                  ? tr("팀별 일정 난이도를 불러오지 못했습니다.", "Could not load team fixture difficulty.")
-                  : tr("팀별 일정 난이도를 불러오는 중…", "Loading team fixture difficulty…")}
-              </div>
+              // When the error notice above already explains the failure, do not repeat it here.
+              playerStatsQuery.error ? (
+                activeError ? null : (
+                  <FetchErrorNotice
+                    error={playerStatsQuery.error}
+                    fallback={tr("팀별 일정 난이도를 불러오지 못했습니다.", "Could not load team fixture difficulty.")}
+                    className="mt-3 p-6"
+                  />
+                )
+              ) : (
+                <div className="mt-3 rounded-md border border-[var(--border)] bg-[var(--surface)] px-4 py-6 text-center text-body text-[var(--muted)]">
+                  {tr("팀별 일정 난이도를 불러오는 중…", "Loading team fixture difficulty…")}
+                </div>
+              )
             )
           ) : null}
 

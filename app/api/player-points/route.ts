@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPlayerPointsPayload } from "@/lib/player-points";
 import { parseElementId, parseGw } from "@/lib/request-params";
+import { fplFailureResponse } from "@/lib/fpl-failure";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -26,9 +27,6 @@ export async function GET(request: NextRequest) {
       }
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to load player points";
-
-    console.error("[player-points]", error);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return fplFailureResponse("player-points", error);
   }
 }

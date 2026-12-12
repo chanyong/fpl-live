@@ -17,6 +17,8 @@ import { formatMoney } from "@/lib/season-summary";
 import type { FplPosition, PlayerStat, PriceChangeEvent, PriceChangesResponse } from "@/lib/types";
 import { useLocale } from "@/components/locale-provider";
 import { useSearchTracking } from "@/components/analytics-events";
+import { throwApiError } from "@/lib/api-error";
+import { FetchErrorNotice } from "@/components/fetch-error-notice";
 
 type PredictionKey = "progress" | "projected" | "status" | "ownership" | "cost";
 type HistoryKey = "date" | "change" | "before" | "after";
@@ -44,8 +46,7 @@ async function fetchPriceChanges(fallbackError: string) {
   const response = await fetch("/api/price-changes");
 
   if (!response.ok) {
-    const payload = (await response.json().catch(() => ({}))) as { error?: string };
-    throw new Error(payload.error ?? fallbackError);
+    return throwApiError(response, fallbackError);
   }
 
   return (await response.json()) as PriceChangesResponse;
@@ -622,9 +623,7 @@ export function PriceChangesSection({ onSelect }: { onSelect: (id: number) => vo
 
   if (!query.data) {
     return (
-      <div className="rounded-md border border-red-200 bg-red-50 p-6 text-[var(--danger)]">
-        {(query.error as Error | null)?.message ?? tr("가격 데이터를 불러오지 못했습니다.", "Could not load price data.")}
-      </div>
+      <FetchErrorNotice error={query.error} fallback={tr("가격 데이터를 불러오지 못했습니다.", "Could not load price data.")} />
     );
   }
 
