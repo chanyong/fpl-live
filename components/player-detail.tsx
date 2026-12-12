@@ -15,13 +15,14 @@ import type {
   TeamFixtureOutlook
 } from "@/lib/types";
 import { useLocale } from "@/components/locale-provider";
+import { throwApiError } from "@/lib/api-error";
+import { FetchErrorNotice } from "@/components/fetch-error-notice";
 
 async function fetchHistory(elementId: number, fallbackError: string) {
   const response = await fetch(`/api/player-history?elementId=${elementId}`);
 
   if (!response.ok) {
-    const payload = (await response.json()) as { error?: string };
-    throw new Error(payload.error ?? fallbackError);
+    return throwApiError(response, fallbackError);
   }
 
   return (await response.json()) as PlayerHistoryResponse;
@@ -177,9 +178,11 @@ export function PlayerDetail({
           ) : null}
 
           {query.error ? (
-            <div className="rounded-md border border-red-200 bg-red-50 p-3 text-meta text-[var(--danger)]">
-              {(query.error as Error).message}
-            </div>
+            <FetchErrorNotice
+              error={query.error}
+              fallback={tr("선수 기록을 불러오지 못했습니다.", "Could not load the player history.")}
+              className="p-3 text-meta"
+            />
           ) : null}
 
           {query.data ? (
