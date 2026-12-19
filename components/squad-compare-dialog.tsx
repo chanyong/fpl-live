@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo } from "react";
 import type { LeagueRow, PlayerLiveCard } from "@/lib/types";
-import { COMPARE_POSITIONS, compareSquads, pointsByPosition } from "@/lib/squad-compare";
+import { COMPARE_POSITIONS, compareSquads, pointsByPosition, type SquadSlot } from "@/lib/squad-compare";
 import { useLocale } from "@/components/locale-provider";
 
 const positionLabel = {
@@ -12,15 +12,56 @@ const positionLabel = {
   FWD: { ko: "공격수", en: "Forwards" }
 };
 
-function PlayerPill({ player, tone }: { player: PlayerLiveCard; tone: string }) {
+type PillEntry = { side: "a" | "b"; slot: SquadSlot | undefined };
+
+const sideColor = { a: "text-sky-700", b: "text-rose-700" };
+
+/**
+ * A player card. `entries` holds one slot for an exclusive player and two for a shared one,
+ * because a shared player can start for one manager and sit on the bench for the other.
+ */
+function PlayerPill({ player, tone, entries }: { player: PlayerLiveCard; tone: string; entries: PillEntry[] }) {
   const { tr } = useLocale();
+  const benched = entries.filter((entry) => entry.slot?.bench);
+  const allBench = benched.length === entries.length;
+  const boosted = allBench && benched.every((entry) => entry.slot?.boosted);
+  const dim = allBench && !boosted;
+  const sideBadge = (entry: PillEntry, text: string, key: string) => (
+    <span
+      key={key}
+      className={`rounded-sm bg-white/70 px-1 text-caption font-semibold leading-4 ${entries.length > 1 ? sideColor[entry.side] : "text-[var(--muted)]"}`}
+    >
+      {text}
+    </span>
+  );
+  const benchLabel = tr("벤치", "Bench");
+
   return (
-    <div className={`rounded-md border px-2 py-1.5 ${tone}`}>
-      <div className="truncate text-meta font-semibold leading-4 md:text-body">{player.webName}</div>
+    <div
+      className={`rounded-md border px-2 py-1.5 ${tone} ${dim ? "border-dashed opacity-60" : ""}`}
+      data-bench={allBench ? "all" : benched.length > 0 ? "some" : "none"}
+    >
+      <div className="flex items-center gap-1">
+        <div className="min-w-0 flex-1 truncate text-meta font-semibold leading-4 md:text-body">{player.webName}</div>
+        {entries.map((entry) =>
+          entry.slot?.isCaptain
+            ? sideBadge(entry, "C", `c-${entry.side}`)
+            : entry.slot?.isViceCaptain
+              ? sideBadge(entry, "VC", `v-${entry.side}`)
+              : null
+        )}
+      </div>
       <div className="mt-0.5 flex items-center justify-between gap-1 text-caption leading-4 text-[var(--muted)]">
         <span className="truncate">{player.teamShortName}</span>
         <span className="tabular-nums">{player.status === "not_played" ? "-" : `${player.livePoints}${tr("점", " pts")}`}</span>
       </div>
+      {benched.length > 0 ? (
+        <div className="mt-0.5 flex flex-wrap gap-1">
+          {allBench
+            ? sideBadge(benched[0], boosted ? tr("벤치(BB 반영)", "Bench (BB)") : benchLabel, "bench")
+            : benched.map((entry) => sideBadge(entry, `${entry.side === "a" ? tr("좌", "L") : tr("우", "R")} ${benchLabel}`, `b-${entry.side}`))}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -124,10 +165,14 @@ function PositionBars({ a, b }: { a: LeagueRow; b: LeagueRow }) {
 /** One position as a row-aligned grid, so both squads read straight across. */
 function PositionGrid({
   columns,
-  tones
+  tones,
+  slotsA,
+  slotsB
 }: {
   columns: [PlayerLiveCard[], PlayerLiveCard[], PlayerLiveCard[]];
   tones: [string, string, string];
+  slotsA: Map<number, SquadSlot>;
+  slotsB: Map<number, SquadSlot>;
 }) {
   const rows = Math.max(...columns.map((players) => players.length));
 
@@ -146,7 +191,22 @@ function PositionGrid({
               key={`${rowIndex}-${columnIndex}`}
               className={`px-1 ${columnIndex === 1 ? "border-x border-[var(--border)]" : ""}`}
             >
-              {player ? <PlayerPill player={player} tone={tones[columnIndex]} /> : null}
+              {player ? (
+                <PlayerPill
+                  player={player}
+                  tone={tones[columnIndex]}
+                  entries={
+                    columnIndex === 0
+                      ? [{ side: "a", slot: slotsA.get(player.elementId) }]
+                      : columnIndex === 2
+                        ? [{ side: "b", slot: slotsB.get(player.elementId) }]
+                        : [
+                            { side: "a", slot: slotsA.get(player.elementId) },
+                            { side: "b", slot: slotsB.get(player.elementId) }
+                          ]
+                  }
+                />
+              ) : null}
             </li>
           );
         })
@@ -246,6 +306,12 @@ export function SquadCompareDialog({
         </div>
 
         <div className="overflow-y-auto">
+        <p className="border-b border-[var(--border)] px-3 py-2 text-caption text-[var(--muted)] md:px-5">
+          {tr(
+            "점선·흐린 카드 = 벤치. 공통 선수는 매니저별로 다를 수 있어 '좌 벤치'(왼쪽 매니저)·'우 벤치'(오른쪽)로 표시합니다. C 주장, VC 부주장.",
+            "Dashed, faded card = bench. A shared player can differ per manager: 'L Bench' (left manager) / 'R Bench' (right). C captain, VC vice-captain."
+          )}
+        </p>
         <PositionBars a={a} b={b} />
         <div className="space-y-4 px-3 py-3 md:px-5 md:py-4">
           {comparison.positions.map((group) => (
@@ -256,6 +322,8 @@ export function SquadCompareDialog({
               <PositionGrid
                 columns={[group.onlyA, group.shared, group.onlyB]}
                 tones={[toneA, toneShared, toneB]}
+                slotsA={comparison.slotsA}
+                slotsB={comparison.slotsB}
               />
             </section>
           ))}
