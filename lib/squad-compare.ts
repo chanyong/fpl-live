@@ -9,8 +9,21 @@ export type PositionComparison = {
   onlyB: PlayerLiveCard[];
 };
 
+/** How one manager holds a player this gameweek. */
+export type SquadSlot = {
+  /** True when the player is in the bench four (picks 12-15). */
+  bench: boolean;
+  /** Bench Boost: bench points count too. */
+  boosted: boolean;
+  isCaptain: boolean;
+  isViceCaptain: boolean;
+};
+
 export type SquadComparison = {
   positions: PositionComparison[];
+  /** Per-manager slot lookups by elementId (starter vs bench, captain). */
+  slotsA: Map<number, SquadSlot>;
+  slotsB: Map<number, SquadSlot>;
   sharedCount: number;
   onlyACount: number;
   onlyBCount: number;
@@ -40,6 +53,23 @@ export function pointsByPosition(row: LeagueRow): Record<FplPosition, number> {
   return totals;
 }
 
+function slotsOf(row: LeagueRow): Map<number, SquadSlot> {
+  const boosted = row.chip === "bboost";
+  const slots = new Map<number, SquadSlot>();
+  const add = (player: PlayerLiveCard, bench: boolean) =>
+    slots.set(player.elementId, {
+      bench,
+      boosted: bench && boosted,
+      isCaptain: player.isCaptain,
+      isViceCaptain: player.isViceCaptain
+    });
+
+  row.squad.starters.forEach((player) => add(player, false));
+  row.squad.bench.forEach((player) => add(player, true));
+
+  return slots;
+}
+
 /** Splits two managers' fifteen into shared / exclusive players, grouped by position. */
 export function compareSquads(a: LeagueRow, b: LeagueRow): SquadComparison {
   const squadA = new Map(fullSquad(a).map((player) => [player.elementId, player]));
@@ -64,6 +94,8 @@ export function compareSquads(a: LeagueRow, b: LeagueRow): SquadComparison {
 
   return {
     positions,
+    slotsA: slotsOf(a),
+    slotsB: slotsOf(b),
     sharedCount: positions.reduce((sum, group) => sum + group.shared.length, 0),
     onlyACount: positions.reduce((sum, group) => sum + group.onlyA.length, 0),
     onlyBCount: positions.reduce((sum, group) => sum + group.onlyB.length, 0)
