@@ -246,7 +246,9 @@ export function computePlayersPlayed(args: {
   chip: Chip;
   context: ScoringContext;
 }) {
-  const effective = getEffectivePicks(args).starters;
+  const effectivePicks = getEffectivePicks(args);
+  // Bench Boost scores the bench too, so bench players' appearances count as well.
+  const effective = args.chip === "bboost" ? effectivePicks.all : effectivePicks.starters;
 
   return effective.filter((pick) => {
     const live = getLiveStats(pick.element, args.context);
