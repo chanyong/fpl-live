@@ -17,6 +17,8 @@ export type SquadSlot = {
   boosted: boolean;
   isCaptain: boolean;
   isViceCaptain: boolean;
+  /** What the player adds to this manager's gameweek: own multiplier applied, 0 on a benched card unless Bench Boost. */
+  points: number;
 };
 
 export type SquadComparison = {
@@ -61,7 +63,8 @@ function slotsOf(row: LeagueRow): Map<number, SquadSlot> {
       bench,
       boosted: bench && boosted,
       isCaptain: player.isCaptain,
-      isViceCaptain: player.isViceCaptain
+      isViceCaptain: player.isViceCaptain,
+      points: bench && !boosted ? 0 : player.livePoints
     });
 
   row.squad.starters.forEach((player) => add(player, false));

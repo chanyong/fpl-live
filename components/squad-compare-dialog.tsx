@@ -53,7 +53,18 @@ function PlayerPill({ player, tone, entries }: { player: PlayerLiveCard; tone: s
       </div>
       <div className="mt-0.5 flex items-center justify-between gap-1 text-caption leading-4 text-[var(--muted)]">
         <span className="truncate">{player.teamShortName}</span>
-        <span className="tabular-nums">{player.status === "not_played" ? "-" : `${player.livePoints}${tr("점", " pts")}`}</span>
+        {entries.length > 1 ? (
+          <span className="flex gap-1 tabular-nums" data-shared-points>
+            {entries.map((entry) => (
+              <span key={entry.side} className={sideColor[entry.side]}>
+                {player.status === "not_played" ? "-" : entry.slot?.points ?? 0}
+              </span>
+            ))}
+            <span>{tr("점", "pts")}</span>
+          </span>
+        ) : (
+          <span className="tabular-nums">{player.status === "not_played" ? "-" : `${player.livePoints}${tr("점", " pts")}`}</span>
+        )}
       </div>
       {benched.length > 0 ? (
         <div className="mt-0.5 flex flex-wrap gap-1">

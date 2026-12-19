@@ -77,3 +77,27 @@ describe("squad slots", () => {
     expect(result.slotsB.get(1)?.isCaptain).toBe(false);
   });
 });
+
+describe("shared player points per manager", () => {
+  it("gives each manager their own multiplier, zero on a plain bench, and BB counts the bench", () => {
+    // Same player (base 6): A captains (x2), B has him on the bench; B is on Bench Boost in the second case.
+    const asCaptain = { ...card(1, "MID", 12), isCaptain: true, multiplier: 2 };
+    const asBench = { ...card(1, "MID", 6), multiplier: 0 };
+    const triple = { ...card(1, "MID", 18), isCaptain: true, multiplier: 3 };
+    const plain = { ...card(1, "MID", 6), multiplier: 1 };
+
+    const a = row([asCaptain], []);
+    const b = row([], [asBench]);
+    const result = compareSquads(a, b);
+    expect(result.slotsA.get(1)?.points).toBe(12);
+    expect(result.slotsB.get(1)?.points).toBe(0);
+
+    const c = compareSquads(row([triple], []), row([], [{ ...asBench, multiplier: 1 }], "bboost"));
+    expect(c.slotsA.get(1)?.points).toBe(18);
+    expect(c.slotsB.get(1)?.points).toBe(6);
+
+    const d = compareSquads(row([plain], []), row([asCaptain], []));
+    expect(d.slotsA.get(1)?.points).toBe(6);
+    expect(d.slotsB.get(1)?.points).toBe(12);
+  });
+});

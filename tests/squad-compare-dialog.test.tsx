@@ -33,3 +33,19 @@ describe("SquadCompareDialog bench marking", () => {
     expect(html).toContain(">C<");
   });
 });
+
+describe("SquadCompareDialog shared player points", () => {
+  it("shows each manager's own points for a shared captain", () => {
+    const a = row([card(1, "MID", { isCaptain: true, multiplier: 2, livePoints: 12 })], []);
+    const b = row([card(1, "MID", { livePoints: 6 })], []);
+    const html = renderToStaticMarkup(
+      <LocaleProvider>
+        <SquadCompareDialog a={a} b={b} onClose={() => {}} />
+      </LocaleProvider>
+    );
+    const shared = html.match(/data-shared-points[^>]*>(.*?)<\/span><\/span>/s)?.[1] ?? "";
+
+    expect(shared).toContain(">12<");
+    expect(shared).toContain(">6<");
+  });
+});
