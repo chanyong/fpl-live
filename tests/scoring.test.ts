@@ -110,6 +110,21 @@ describe("scoring", () => {
     ).toBe(9);
   });
 
+  it("counts bench players who played only under Bench Boost", () => {
+    const context = createContext();
+    for (const id of [1, 2, 3, 4, 5, 6, 11, 12, 13, 14, 15, 10, 8, 9]) {
+      context.liveByElementId.set(id, { minutes: 0, totalPoints: 0 });
+      context.fixturesByTeamId.set(id, [
+        { id, event: 30, teamH: id, teamA: id + 20, started: true, finished: true, finishedProvisional: true }
+      ]);
+    }
+    // Non-matching sub keeps FPL's official (no substitution) result instead of the fallback sub guess.
+    const args = { picks: basePicks, automaticSubs: [{ elementIn: 0, elementOut: 0 }], context };
+
+    expect(computePlayersPlayed({ ...args, chip: "bboost" })).toBe(1);
+    expect(computePlayersPlayed({ ...args, chip: null })).toBe(0);
+  });
+
   it("applies captain fallback and keeps live total separate from transfer hit", () => {
     const result = calculateLiveScore({
       picks: basePicks,
