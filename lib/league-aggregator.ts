@@ -40,6 +40,13 @@ const CACHE_MAX_ENTRIES = 50;
 const PICKS_CONCURRENCY = Number(process.env.FPL_PICKS_CONCURRENCY ?? 8);
 const leagueLiveCache = new Map<string, { data: LeagueLiveResponse; expiresAt: number }>();
 
+// Kept beside the payload, not in it: the player tabs need the same estimate and have no live feed of their own.
+const payloadBonus = new WeakMap<LeagueLiveResponse, Map<number, number>>();
+
+export function provisionalBonusForPayload(payload: LeagueLiveResponse) {
+  return payloadBonus.get(payload) ?? new Map<number, number>();
+}
+
 /** Drops expired keys, then trims the oldest ones so the map cannot grow unbounded. */
 function pruneLeagueLiveCache() {
   const now = Date.now();
@@ -115,11 +122,39 @@ function hasPublishedBonus(fixture: FixtureWithStats) {
   return bonus ? [...bonus.h, ...bonus.a].some((item) => item.value > 0) : false;
 }
 
-export function buildProvisionalBonusByElement(fixtures: FixtureWithStats[]) {
+type LiveBonusRow = {
+  explain?: Array<{ fixture: number; stats: Array<{ identifier: string; points: number }> }>;
+};
+
+/**
+ * Fixtures whose bonus the live feed has already handed out. The live feed carries bonus in
+ * `total_points` while a match is still in play, often before the fixtures feed has any bonus
+ * rows, so the fixtures feed alone is not enough to tell (issue #101).
+ */
+function fixturesWithLiveBonus(liveElements: LiveBonusRow[]) {
+  const ids = new Set<number>();
+
+  for (const element of liveElements) {
+    for (const entry of element.explain ?? []) {
+      if (entry.stats.some((stat) => stat.identifier === "bonus" && stat.points !== 0)) {
+        ids.add(entry.fixture);
+      }
+    }
+  }
+
+  return ids;
+}
+
+/**
+ * The one place that decides what bonus to add on top of FPL's own points: 3-2-1 from BPS, and
+ * only for a match in play for which neither feed has bonus yet.
+ */
+export function buildProvisionalBonusByElement(fixtures: FixtureWithStats[], liveElements: LiveBonusRow[]) {
+  const liveBonusFixtures = fixturesWithLiveBonus(liveElements);
   const bonusMap = new Map<number, number>();
 
   for (const fixture of fixtures) {
-    if (!fixture.started || fixture.finished_provisional || hasPublishedBonus(fixture)) {
+    if (!fixture.started || fixture.finished_provisional || hasPublishedBonus(fixture) || liveBonusFixtures.has(fixture.id)) {
       continue;
     }
 
@@ -140,10 +175,10 @@ export function buildProvisionalBonusByElement(fixtures: FixtureWithStats[]) {
 export function toScoringContext(args: {
   elements: ElementSummary[];
   teams: TeamSummary[];
-  liveElements: Array<{ id: number; stats: { minutes: number; total_points: number; bonus: number; bps: number } }>;
+  liveElements: Array<LiveBonusRow & { id: number; stats: { minutes: number; total_points: number; bonus: number; bps: number } }>;
   fixtures: FixtureWithStats[];
 }): ScoringContext {
-  const provisionalBonusByElement = buildProvisionalBonusByElement(args.fixtures);
+  const provisionalBonusByElement = buildProvisionalBonusByElement(args.fixtures, args.liveElements);
 
   return {
     elementsById: new Map(args.elements.map((element) => [element.id, element])),
@@ -470,6 +505,7 @@ export async function getLeagueLivePayload({
     rows: computeProjectedRanks(rows),
     errors
   };
+  payloadBonus.set(result, buildProvisionalBonusByElement(currentGwFixtures, live.elements));
 
   // FPL briefly serves empty standings while it rebuilds them; don't pin that for the TTL.
   if (result.rows.length > 0) {

@@ -1,7 +1,7 @@
 import { recordPredictionSnapshot } from "@/lib/price-prediction-log";
 import { getBootstrapStatic, getFixtures, getPriceChangeHistory } from "@/lib/fpl-client";
 import { buildPremierLeagueTable } from "@/lib/pl-table";
-import { buildProvisionalBonusByElement, getLeagueLivePayload } from "@/lib/league-aggregator";
+import { getLeagueLivePayload, provisionalBonusForPayload } from "@/lib/league-aggregator";
 import {
   POSITION_BY_TYPE,
   differentialSwing,
@@ -172,11 +172,8 @@ export async function getPlayerStatsPayload({
   const teamsById = new Map(bootstrap.teams.map((team) => [team.id, team]));
   const elementsById = new Map(bootstrap.elements.map((element) => [element.id, element]));
 
-  // Bonus is only confirmed at the final whistle; mirror what the league table shows
-  // so a player's gameweek score never disagrees between tabs.
-  const provisionalBonus = buildProvisionalBonusByElement(
-    fixtures.filter((fixture) => fixture.event === currentGw)
-  );
+  // The same estimate the league table used, so a player's gameweek score never disagrees between tabs.
+  const provisionalBonus = provisionalBonusForPayload(live);
 
   // Managers keep a stable index so ownership can be sent as a compact list of positions.
   const managers = [...live.rows]

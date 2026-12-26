@@ -70,18 +70,8 @@ export async function getPlayerPointsPayload({
   const teamsById = new Map(bootstrap.teams.map((team) => [team.id, team]));
   const gwFixtures = fixtures.filter((fixture) => fixture.event === currentGw);
   const fixturesById = new Map(gwFixtures.map((fixture) => [fixture.id, fixture]));
-  const provisionalBonus = buildProvisionalBonusByElement(gwFixtures).get(elementId) ?? 0;
-
   const liveRow = live.elements.find((row) => row.id === elementId);
   const confirmedPoints = liveRow?.stats.total_points ?? 0;
-
-  // Bonus is settled per fixture, so a lone unsettled fixture carries the whole estimate.
-  const unsettled = liveRow
-    ? liveRow.explain.filter((entry) => {
-        const fixture = fixturesById.get(entry.fixture);
-        return Boolean(fixture?.started) && !fixture?.finished_provisional;
-      })
-    : [];
 
   const playerFixtures: PlayerPointsFixture[] = (liveRow?.explain ?? []).map((entry) => {
     const fixture = fixturesById.get(entry.fixture);
@@ -95,9 +85,8 @@ export async function getPlayerPointsPayload({
     }));
     const minutes = entry.stats.find((stat) => stat.identifier === "minutes")?.value ?? 0;
     const confirmed = lines.reduce((total, line) => total + line.points, 0);
-    const share = unsettled.length > 0 && unsettled.some((row) => row.fixture === entry.fixture)
-      ? Math.round(provisionalBonus / unsettled.length)
-      : 0;
+    // Settled per fixture, so a double gameweek estimates only the match that still lacks bonus.
+    const share = fixture ? (buildProvisionalBonusByElement([fixture], live.elements).get(elementId) ?? 0) : 0;
 
     return {
       fixtureId: entry.fixture,
@@ -112,6 +101,8 @@ export async function getPlayerPointsPayload({
       points: confirmed + share
     };
   });
+
+  const provisionalBonus = playerFixtures.reduce((total, fixture) => total + fixture.provisionalBonus, 0);
 
   return {
     elementId,

@@ -45,7 +45,7 @@ describe("buildProvisionalBonusByElement", () => {
   it("awards 3/2/1 down the BPS order", () => {
     const map = buildProvisionalBonusByElement([
       fixture({ home: [[10, 40], [11, 25]], away: [[20, 33]] })
-    ]);
+    ], []);
 
     expect(map.get(10)).toBe(3);
     expect(map.get(20)).toBe(2);
@@ -55,7 +55,7 @@ describe("buildProvisionalBonusByElement", () => {
   it("gives both leaders 3 and the next man 1 when the top is tied", () => {
     const map = buildProvisionalBonusByElement([
       fixture({ home: [[10, 40], [11, 40]], away: [[20, 30]] })
-    ]);
+    ], []);
 
     expect(map.get(10)).toBe(3);
     expect(map.get(11)).toBe(3);
@@ -65,7 +65,7 @@ describe("buildProvisionalBonusByElement", () => {
   it("gives both runners-up 2 and nobody 1 when second is tied", () => {
     const map = buildProvisionalBonusByElement([
       fixture({ home: [[10, 40], [11, 30]], away: [[20, 30], [21, 12]] })
-    ]);
+    ], []);
 
     expect(map.get(10)).toBe(3);
     expect(map.get(11)).toBe(2);
@@ -77,13 +77,13 @@ describe("buildProvisionalBonusByElement", () => {
     const map = buildProvisionalBonusByElement([
       fixture({ id: 1, home: [[10, 40]], away: [[20, 30], [21, 20]] }),
       fixture({ id: 2, home: [[10, 44]], away: [[30, 31], [31, 22]] })
-    ]);
+    ], []);
 
     expect(map.get(10)).toBe(6);
   });
 
   it("stays out of a fixture that has not kicked off", () => {
-    const map = buildProvisionalBonusByElement([fixture({ started: false, home: [[10, 40]] })]);
+    const map = buildProvisionalBonusByElement([fixture({ started: false, home: [[10, 40]] })], []);
 
     expect(map.size).toBe(0);
   });
@@ -91,7 +91,7 @@ describe("buildProvisionalBonusByElement", () => {
   it("stays out of a fixture FPL has already settled", () => {
     const map = buildProvisionalBonusByElement([
       fixture({ finishedProvisional: true, home: [[10, 40]], away: [[20, 30]] })
-    ]);
+    ], []);
 
     expect(map.size).toBe(0);
   });
@@ -106,7 +106,7 @@ describe("buildProvisionalBonusByElement", () => {
         bonusHome: [[10, 3], [11, 1]],
         bonusAway: [[20, 2]]
       })
-    ]);
+    ], []);
 
     expect(map.size).toBe(0);
   });
@@ -119,7 +119,7 @@ describe("buildProvisionalBonusByElement", () => {
         bonusHome: [[10, 0], [11, 0]],
         bonusAway: [[20, 0]]
       })
-    ]);
+    ], []);
 
     expect(map.get(10)).toBe(3);
   });
@@ -128,7 +128,7 @@ describe("buildProvisionalBonusByElement", () => {
     const map = buildProvisionalBonusByElement([
       fixture({ id: 1, home: [[10, 40]], away: [[20, 30], [21, 20]], bonusHome: [[10, 3]] }),
       fixture({ id: 2, home: [[10, 44]], away: [[30, 31], [31, 22]] })
-    ]);
+    ], []);
 
     // Three from the settled fixture are already in his points; only the live three are ours.
     expect(map.get(10)).toBe(3);
