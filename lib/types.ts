@@ -410,6 +410,8 @@ export type PlayerPointsFixture = {
   started: boolean;
   /** FPL has settled this fixture, so its bonus is final. */
   settled: boolean;
+  /** FPL has signed the fixture off. Until then the bonus it reports can still change. */
+  bonusConfirmed: boolean;
   minutes: number;
   lines: PointsLine[];
   /** Estimated from BPS, and only ever non-zero while FPL has yet to publish its own. */

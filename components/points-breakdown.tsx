@@ -29,6 +29,20 @@ function Points({ value }: { value: number }) {
   );
 }
 
+/** FPL's own bonus line in a match it has not signed off yet (issue #103). */
+function isUnconfirmedBonus(fixture: PlayerPointsFixture, identifier: string) {
+  return identifier === "bonus" && fixture.started && !fixture.bonusConfirmed;
+}
+
+function ProvisionalBadge() {
+  const { tr } = useLocale();
+  return (
+    <span className="ml-1.5 rounded-md bg-[var(--accent-soft)] px-1.5 text-caption font-semibold text-[var(--accent)]">
+      {tr("잠정", "Provisional")}
+    </span>
+  );
+}
+
 function FixtureLedger({ fixture }: { fixture: PlayerPointsFixture }) {
   const { tr, locale } = useLocale();
   return (
@@ -53,7 +67,10 @@ function FixtureLedger({ fixture }: { fixture: PlayerPointsFixture }) {
         <tbody>
           {fixture.lines.map((line) => (
             <tr key={line.identifier} className="border-b border-dashed border-[var(--border)]">
-              <td className="px-2.5 py-1.5">{pointsLabel(line.identifier, locale)}</td>
+              <td className="px-2.5 py-1.5">
+                {pointsLabel(line.identifier, locale)}
+                {isUnconfirmedBonus(fixture, line.identifier) ? <ProvisionalBadge /> : null}
+              </td>
               <td className="px-2.5 py-1.5 text-right tabular-nums text-[var(--muted)]">
                 {pointsValueLabel(line.identifier, line.value, locale)}
               </td>
@@ -67,9 +84,7 @@ function FixtureLedger({ fixture }: { fixture: PlayerPointsFixture }) {
             <tr className="border-b border-dashed border-[var(--border)]">
               <td className="px-2.5 py-1.5">
                 {tr("보너스", "Bonus")}
-                <span className="ml-1.5 rounded-md bg-[var(--accent-soft)] px-1.5 text-caption font-semibold text-[var(--accent)]">
-                  {tr("잠정", "Provisional")}
-                </span>
+                <ProvisionalBadge />
               </td>
               <td className="px-2.5 py-1.5 text-right tabular-nums text-[var(--muted)]">
                 {tr("BPS 예상", "Projected from BPS")}
@@ -179,6 +194,11 @@ export function PointsBreakdown({
               {tr("점", " pts")}
             </span>
           </div>
+        ) : null}
+        {data.fixtures.some((fixture) => fixture.lines.some((line) => isUnconfirmedBonus(fixture, line.identifier))) ? (
+          <p className="mt-1 text-caption leading-relaxed text-[var(--muted)]">
+            {tr("경기 중 보너스는 끝나면 바뀔 수 있습니다(FPL 확정 전까지 잠정).", "Live bonus can still change after the match, until FPL confirms it.")}
+          </p>
         ) : null}
         {data.provisionalBonus > 0 ? (
           <p className="mt-1 text-caption leading-relaxed text-[var(--muted)]">

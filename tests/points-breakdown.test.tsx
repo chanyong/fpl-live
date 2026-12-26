@@ -21,6 +21,7 @@ const haaland: PlayerPointsResponse = {
       kickoffTime: "2026-09-05T14:00:00Z",
       started: true,
       settled: false,
+      bonusConfirmed: false,
       minutes: 90,
       lines: [
         { identifier: "minutes", label: "출전 시간", value: 90, points: 2 },
@@ -88,6 +89,7 @@ describe("PointsBreakdown", () => {
         {
           ...haaland.fixtures[0],
           settled: true,
+          bonusConfirmed: true,
           provisionalBonus: 0,
           lines: [
             ...haaland.fixtures[0].lines,
@@ -102,5 +104,38 @@ describe("PointsBreakdown", () => {
     expect(await screen.findByText("보너스")).toBeInTheDocument();
     expect(screen.queryByText("잠정")).not.toBeInTheDocument();
     expect(screen.getByText("종료")).toBeInTheDocument();
+  });
+
+  const withApiBonus = (state: { settled: boolean; bonusConfirmed: boolean }): PlayerPointsResponse => ({
+    ...haaland,
+    confirmedPoints: 9,
+    provisionalBonus: 0,
+    fixtures: [
+      {
+        ...haaland.fixtures[0],
+        ...state,
+        provisionalBonus: 0,
+        lines: [...haaland.fixtures[0].lines, { identifier: "bonus", label: "보너스", value: 3, points: 3 }]
+      }
+    ]
+  });
+  const note = "경기 중 보너스는 끝나면 바뀔 수 있습니다(FPL 확정 전까지 잠정).";
+
+  it.each([
+    ["in play", { settled: false, bonusConfirmed: false }],
+    ["ended but not signed off", { settled: true, bonusConfirmed: false }]
+  ])("marks FPL's bonus line as provisional while the match is %s", async (_, state) => {
+    renderWith(withApiBonus(state));
+
+    expect(await screen.findByText("잠정")).toBeInTheDocument();
+    expect(screen.getByText(note)).toBeInTheDocument();
+  });
+
+  it("drops the mark and the note once the bonus is confirmed", async () => {
+    renderWith(withApiBonus({ settled: true, bonusConfirmed: true }));
+
+    expect(await screen.findByText("보너스")).toBeInTheDocument();
+    expect(screen.queryByText("잠정")).not.toBeInTheDocument();
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
   });
 });
