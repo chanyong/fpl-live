@@ -95,6 +95,7 @@ export async function getPlayerPointsPayload({
       kickoffTime: fixture?.kickoff_time ?? null,
       started: Boolean(fixture?.started),
       settled: Boolean(fixture?.finished_provisional),
+      bonusConfirmed: Boolean(fixture?.finished),
       minutes,
       lines,
       provisionalBonus: share,
