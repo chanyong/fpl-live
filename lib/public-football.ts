@@ -1,6 +1,6 @@
 import { getBootstrapStatic, getFixtures } from "@/lib/fpl-client";
 import { getCurrentGw } from "@/lib/gameweek";
-import { buildFixturesPayload, buildProvisionalBonusByElement } from "@/lib/league-aggregator";
+import { buildFixturesPayload } from "@/lib/league-aggregator";
 import { buildPlayerStat, buildTeamOutlook } from "@/lib/player-stats";
 import { buildPremierLeagueTable } from "@/lib/pl-table";
 import type { LeagueFixture, PlayerStat, PremierLeagueTableRow, TeamFixtureOutlook, TeamOutlookData } from "@/lib/types";
@@ -100,14 +100,10 @@ export function buildPublicPlayers(bootstrap: Bootstrap, fixtures: Fixtures): Pu
   const nextGw = nextEvent?.id ?? (currentGw < 38 ? currentGw + 1 : null);
   const teamsById = new Map(bootstrap.teams.map((team) => [team.id, team]));
 
-  // Bonus is only confirmed at the final whistle; show the same provisional gameweek score the league tabs do.
-  const provisionalBonus = buildProvisionalBonusByElement(fixtures.filter((fixture) => fixture.event === currentGw));
-
+  // No live feed here, so no way to tell whether event_points already holds the bonus: add nothing (issue #101).
   const players = bootstrap.elements
     .filter((element) => element.minutes > 0)
-    .map((element) =>
-      buildPlayerStat(element, teamsById, element.event_points + (provisionalBonus.get(element.id) ?? 0))
-    )
+    .map((element) => buildPlayerStat(element, teamsById, element.event_points))
     .sort((left, right) => right.totalPoints - left.totalPoints || left.webName.localeCompare(right.webName));
 
   return { currentGw, nextGw, players, fdr: buildTeamOutlook(bootstrap.teams, fixtures, currentGw).fdr };
