@@ -237,3 +237,11 @@ npm run build
 - **저장**: 새 마이그레이션 없음. 같은 `ai_recommendations` 표·키에 `basis.mode="full"`로 저장(`lib/ai/store.ts#jobModeOf`). 키당 진행 1개·세대 3회·수동 하루 1회를 두 모드가 같이 쓴다. 같은 입력 해시의 검증된 답이 있으면 '다시 분석'도 호출 없이 재사용.
 - **전체 AI 한도**: 월 사용액이 80%를 넘으면 화면의 체크박스가 꺼지고, 서버도 `mode=full` 새 호출을 `limit/month`로 거절한다(`lib/ai/full-flow.ts`, 저장된 답 읽기는 그대로).
 - **되돌릴 때**: 이 PR을 revert하면 옛 `latest()`가 `basis.mode="full"` 행을 순위 답으로 읽어 그 GW·언어의 AI 의견 화면이 깨질 수 있다. 되돌리기 전에 해당 GW의 full 행을 지우거나 다음 GW까지 기다린다(운영 DB 쓰기는 관제 창, L2).
+
+## 2026-12-27 내 스쿼드 가격 변동 표 (#105)
+- `/team/[entryId]`의 `components/squad-price-table.tsx`, 계산은 `lib/squad-price.ts`. 값은 모두 `/api/entry-squad` 응답에 있다(`squad[].price`, `priceUpdates`, `priceAsOf`): 스쿼드가 이미 읽는 bootstrap(60초 메모)에서 꺼낸다. 팀 화면은 `/api/price-changes`를 부르지 않아 FPL 호출이 늘지 않는다. 스쿼드 5분 캐시만큼 늦을 수 있어 화면에 자료 기준 시각을 쓴다.
+- 예상 시점: `likelihood` ±4·±5 또는 |예상 진행률| ≥ 100 → 다음 변동, offset 1 → 그다음 변동, 아니면 '다음 두 번 변동에서 예상 없음'. 잠금·보정 중은 그대로 표시.
+- 시간당 진행은 넣지 않는다(`price_change_hourly_rate` 단위를 알 수 없고, 예상치 차이에서 유도한 값은 측정값이 아님).
+- 측정(12-27, 가짜 FPL 서버): 팀 화면 10회(65초 간격) main 12 = PR 12, /price-changes 5회 10 = 10. `/api/entry-squad` 응답은 9,393 → 12,194B(약 +30%, 선수당 약 190B, FPL 공개 bootstrap 값만).
+- 가격이 스쿼드 응답에 있어 표만 실패하는 경우는 없다(스쿼드 502면 화면 전체 오류). 스쿼드 5분 캐시라 /price-changes(60초)보다 최대 5~6분 늦을 수 있다(화면에 안내).
+- 알려진 한계: 터치 기기에서 말줄임된 긴 이름의 전체를 볼 수단 없음(화면 낭독은 전체 이름), 정렬 단추 23px·`aria-sort` 없음(공용 `SortHeader`).

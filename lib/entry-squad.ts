@@ -12,11 +12,11 @@ import {
   type getBootstrapStatic,
   type getFixtures
 } from "@/lib/fpl-client";
-import { POSITION_BY_TYPE } from "@/lib/player-metrics";
+import { POSITION_BY_TYPE, roundTo } from "@/lib/player-metrics";
 import { getBase } from "@/lib/public-data";
 import { publicCurrentGw } from "@/lib/public-football";
 import { purchasePrices, sellingPrice } from "@/lib/selling-price";
-import type { EntrySquadPayload, SquadFixture, SquadOutlookWeek, SquadPlayer } from "@/lib/squad-types";
+import type { EntrySquadPayload, SquadFixture, SquadOutlookWeek, SquadPlayer, SquadPrice } from "@/lib/squad-types";
 
 type Bootstrap = Awaited<ReturnType<typeof getBootstrapStatic>>;
 type Fixtures = Awaited<ReturnType<typeof getFixtures>>;
@@ -40,12 +40,30 @@ export type EntrySquadInputs = {
   /** Prices when a late-joining manager first built the squad, for players with no transfer record. */
   startPrices: Map<number, number>;
   now: number;
+  /** When `bootstrap` was read from FPL; `now` when the caller does not know. */
+  bootstrapAt?: number;
 };
 
 export function photoUrl(photo: string) {
   return photo
     ? `https://resources.premierleague.com/premierleague/photos/players/110x140/p${photo.replace(".jpg", "")}.png`
     : null;
+}
+
+function priceOf(element: Bootstrap["elements"][number]): SquadPrice {
+  const at = (offset: number) => element.price_change_projections.find((projection) => projection.offset === offset);
+  const next = at(0);
+  const after = at(1);
+
+  return {
+    priceChangePercent: roundTo(element.price_change_percent),
+    projectedPercent: roundTo(next?.projected_percent ?? element.price_change_percent),
+    priceLikelihood: next?.likelihood ?? 0,
+    afterProjectedPercent: after ? roundTo(after.projected_percent) : null,
+    afterLikelihood: after?.likelihood ?? 0,
+    priceLockedUntil: element.price_change_locked_until,
+    priceCalibrating: element.price_change_calibrating
+  };
 }
 
 /** The next gameweek still ahead: FPL's `is_next`, else the first one after the current. */
@@ -133,13 +151,18 @@ export function buildEntrySquad(input: EntrySquadInputs): EntrySquadPayload {
             ? (element?.event_points ?? null)
             : null,
         fixtures: outlookOf(element?.team ?? 0)[0]?.games ?? [],
-        outlook: outlookOf(element?.team ?? 0)
+        outlook: outlookOf(element?.team ?? 0),
+        price: element && element.status !== "u" ? priceOf(element) : null
       };
     })
     .sort((a, b) => a.pickPosition - b.pickPosition);
 
   const estimate = estimateFreeTransfers({ weeks, chips: history.chips, startedEvent: entry.started_event });
   const sellingKnown = squad.length > 0 && squad.every((player) => player.sellingPrice !== null);
+
+  // The projections are as old as the bootstrap, so the updates they speak about are counted from then, not
+  // from now: otherwise a passed update's figures would be dated a day late.
+  const priceAsOf = input.bootstrapAt ?? input.now;
 
   return {
     entryId: input.entryId,
@@ -162,7 +185,11 @@ export function buildEntrySquad(input: EntrySquadInputs): EntrySquadPayload {
       lastGwCost: lastWeek?.event_transfers_cost ?? 0,
       pendingTransfers: lastEvent === null ? 0 : transfers.filter((transfer) => transfer.event > lastEvent).length
     },
-    fetchedAt: input.now
+    fetchedAt: input.now,
+    priceUpdates: bootstrap.game_config.settings.price_change_deadlines
+      .filter((time) => new Date(time).getTime() > priceAsOf)
+      .slice(0, 2),
+    priceAsOf
   };
 }
 
@@ -276,6 +303,7 @@ async function loadEntrySquad(entryId: number): Promise<EntrySquadPayload> {
   return buildEntrySquad({
     entryId,
     bootstrap: base.bootstrap,
+    bootstrapAt: base.fetchedAt,
     fixtures: base.fixtures,
     entry,
     history,

@@ -19,7 +19,10 @@ const TTL_MS = 60_000;
 const STALE_MAX_MS = 24 * 60 * 60_000;
 const DEADLINE_MS = 8_000;
 
-export type FplBase = { bootstrap: Awaited<ReturnType<typeof getBootstrapStatic>>; fixtures: Awaited<ReturnType<typeof getFixtures>> };
+export type FplBase = { bootstrap: Awaited<ReturnType<typeof getBootstrapStatic>>; fixtures: Awaited<ReturnType<typeof getFixtures>>;
+  /** When this pair was read from FPL, epoch ms. */
+  fetchedAt?: number;
+};
 
 let cache: { base: FplBase; fetchedAt: number } | null = null;
 let pending: Promise<FplBase> | null = null;
@@ -28,8 +31,9 @@ function refresh(): Promise<FplBase> {
   if (!pending) {
     pending = Promise.all([getBootstrapStatic(), getFixtures()])
       .then(([bootstrap, fixtures]) => {
-        const base = { bootstrap, fixtures };
-        cache = { base, fetchedAt: Date.now() };
+        const fetchedAt = Date.now();
+        const base = { bootstrap, fixtures, fetchedAt };
+        cache = { base, fetchedAt };
         return base;
       })
       .finally(() => {

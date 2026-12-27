@@ -120,7 +120,7 @@ describe("squad page", () => {
     await screen.findByRole("heading", { level: 1, name: "Test FC" });
     await user.click(screen.getByRole("button", { name: "리스트" }));
 
-    const table = screen.getByRole("table");
+    const table = screen.getByRole("columnheader", { name: "판매가(추정)" }).closest("table")!;
     expect(within(table).getByRole("columnheader", { name: "판매가(추정)" })).toBeInTheDocument();
     const saka = within(table).getByText("Saka").closest("tr")!;
     expect(saka).toHaveTextContent("£10.0m");
