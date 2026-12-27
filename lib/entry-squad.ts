@@ -160,6 +160,10 @@ export function buildEntrySquad(input: EntrySquadInputs): EntrySquadPayload {
   const estimate = estimateFreeTransfers({ weeks, chips: history.chips, startedEvent: entry.started_event });
   const sellingKnown = squad.length > 0 && squad.every((player) => player.sellingPrice !== null);
 
+  // The projections are as old as the bootstrap, so the updates they speak about are counted from then, not
+  // from now: otherwise a passed update's figures would be dated a day late.
+  const priceAsOf = input.bootstrapAt ?? input.now;
+
   return {
     entryId: input.entryId,
     teamName: entry.name,
@@ -183,9 +187,9 @@ export function buildEntrySquad(input: EntrySquadInputs): EntrySquadPayload {
     },
     fetchedAt: input.now,
     priceUpdates: bootstrap.game_config.settings.price_change_deadlines
-      .filter((time) => new Date(time).getTime() > input.now)
+      .filter((time) => new Date(time).getTime() > priceAsOf)
       .slice(0, 2),
-    priceAsOf: input.bootstrapAt ?? input.now
+    priceAsOf
   };
 }
 

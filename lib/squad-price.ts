@@ -63,7 +63,14 @@ export function priceTiming(player: SquadPrice, now = Date.now()): PriceTiming {
   return { window: after === null ? "unknown" : "later", ...none };
 }
 
-export function buildSquadPriceRows(squad: SquadPlayer[], now = Date.now()): SquadPriceRow[] {
+/**
+ * `nextUpdate` is the first update after the data was read. Once it has passed, the projections are about an
+ * update that already happened, so no expected time is shown until newer data arrives.
+ */
+export function buildSquadPriceRows(squad: SquadPlayer[], now = Date.now(), nextUpdate?: string): SquadPriceRow[] {
+  const outdated = nextUpdate !== undefined && new Date(nextUpdate).getTime() <= now;
+  const unknown: PriceTiming = { window: "unknown", direction: null, status: null };
+
   return squad.map((member) => {
     // No figures for a player who has left the league; he keeps his row with blanks.
     const price = member.price ?? null;
@@ -78,7 +85,7 @@ export function buildSquadPriceRows(squad: SquadPlayer[], now = Date.now()): Squ
       purchaseCost: member.purchaseCost,
       progress: price ? price.priceChangePercent : null,
       lockedUntil: price?.priceLockedUntil ?? null,
-      timing: price ? priceTiming(price, now) : { window: "unknown", direction: null, status: null }
+      timing: price && !outdated ? priceTiming(price, now) : unknown
     };
   });
 }
@@ -110,7 +117,10 @@ function sortValue(row: SquadPriceRow, key: SquadPriceSortKey) {
 /** Default order: furthest from zero first, as on the price changes screen. Blank values always go last. */
 export function sortSquadPriceRows(rows: SquadPriceRow[], sort: { key: SquadPriceSortKey; dir: "asc" | "desc" } | null) {
   const byProgress = [...rows].sort(
-    (left, right) => Math.abs(right.progress ?? 0) - Math.abs(left.progress ?? 0) || left.pickPosition - right.pickPosition
+    (left, right) =>
+      Number(left.progress === null) - Number(right.progress === null) ||
+      Math.abs(right.progress ?? 0) - Math.abs(left.progress ?? 0) ||
+      left.pickPosition - right.pickPosition
   );
   if (!sort) {
     return byProgress;

@@ -92,7 +92,7 @@ export function SquadPriceTable({ data }: { data: EntrySquadPayload }) {
 
   const hasPrices = squad.some((player) => player.price);
   const updates = data.priceUpdates ?? [];
-  const rows = sortSquadPriceRows(buildSquadPriceRows(squad), sort);
+  const rows = sortSquadPriceRows(buildSquadPriceRows(squad, Date.now(), updates[0]), sort);
   const header = (key: SquadPriceSortKey, ko: string, en: string) => (
     <SortHeader label={tr(ko, en)} active={sort?.key === key} dir={sort?.dir ?? "desc"} onSort={() => toggle(key)} />
   );

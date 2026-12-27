@@ -113,12 +113,57 @@ describe("price figures in the squad payload", () => {
     ];
     bootstrap.elements.find((element) => element.id === 11)!.status = "u";
 
-    const payload = buildEntrySquad({ ...inputs, bootstrap, bootstrapAt: 123 });
+    const payload = buildEntrySquad({ ...inputs, bootstrap, bootstrapAt: Date.parse("2026-12-27T00:19:00Z") });
     const byName = new Map(payload.squad.map((player) => [player.webName, player]));
     expect(byName.get("Saka")!.price).toMatchObject({ priceChangePercent: 98.8, projectedPercent: 106.9, afterProjectedPercent: 115.1, priceLikelihood: 5 });
     expect(byName.get("Palmer")!.price).toBeNull();
     expect(payload.priceUpdates).toEqual(["2026-12-28T00:00:00Z", "2026-12-29T00:00:00Z"]);
-    expect(payload.priceAsOf).toBe(123);
+    expect(payload.priceAsOf).toBe(Date.parse("2026-12-27T00:19:00Z"));
+  });
+});
+
+describe("price updates around the change time", () => {
+  const deadlines = ["2026-12-28T00:00:00Z", "2026-12-29T00:00:00Z", "2026-12-30T00:00:00Z"];
+  function updatesFor(now: string, bootstrapAt?: string) {
+    const bootstrap = squadBootstrap();
+    bootstrap.game_config = { settings: { price_change_deadlines: deadlines } };
+    return buildEntrySquad({
+      ...inputs,
+      bootstrap,
+      now: Date.parse(now),
+      bootstrapAt: bootstrapAt === undefined ? undefined : Date.parse(bootstrapAt)
+    }).priceUpdates;
+  }
+
+  it("counts the updates from when the figures were read, not from now", () => {
+    expect(updatesFor("2026-12-28T00:00:20Z", "2026-12-27T23:59:30Z")).toEqual(deadlines.slice(0, 2));
+    expect(updatesFor("2026-12-28T00:00:20Z", "2026-12-28T00:00:10Z")).toEqual(deadlines.slice(1, 3));
+  });
+
+  it("falls back to now when the read time is unknown, just before and just after the change", () => {
+    expect(updatesFor("2026-12-27T23:59:59Z")).toEqual(deadlines.slice(0, 2));
+    expect(updatesFor("2026-12-28T00:00:00Z")).toEqual(deadlines.slice(1, 3));
+  });
+
+  it("shows no expected time once the figures are older than their update", () => {
+    const squad = withPrices({ 10: { price: price({ projectedPercent: 120 }) } });
+    const saka = (now: string) =>
+      buildSquadPriceRows(squad, Date.parse(now), deadlines[0]).find((row) => row.webName === "Saka")!.timing.window;
+    expect(saka("2026-12-27T23:59:59Z")).toBe("next");
+    expect(saka("2026-12-28T00:00:00Z")).toBe("unknown");
+  });
+});
+
+describe("blank progress in the default order", () => {
+  it("goes last, behind a player at 0%, in every order", () => {
+    const rows = buildSquadPriceRows(
+      withPrices({ 10: { price: price({ priceChangePercent: 0 }) }, 11: { price: price({ priceChangePercent: 5 }) } })
+    ).filter((row) => ["Saka", "Palmer", "Keeper"].includes(row.webName));
+    const order = (sort: Parameters<typeof sortSquadPriceRows>[1]) => sortSquadPriceRows(rows, sort).map((row) => row.webName);
+
+    expect(order(null)).toEqual(["Palmer", "Saka", "Keeper"]);
+    expect(order({ key: "progress", dir: "desc" })).toEqual(["Palmer", "Saka", "Keeper"]);
+    expect(order({ key: "progress", dir: "asc" })).toEqual(["Saka", "Palmer", "Keeper"]);
   });
 });
 
@@ -150,7 +195,7 @@ describe("squad price table on /team/[entryId]", () => {
       10: { price: price({ priceChangePercent: 112.3, projectedPercent: 120, afterProjectedPercent: 132, priceLikelihood: 5 }) },
       11: { price: price({ priceChangePercent: 10 }) }
     }),
-    priceUpdates: ["2026-12-28T00:00:00Z", "2026-12-29T00:00:00Z"],
+    priceUpdates: ["2099-12-28T00:00:00Z", "2099-12-29T00:00:00Z"],
     priceAsOf: Date.parse("2026-12-27T00:14:00Z")
   };
 
