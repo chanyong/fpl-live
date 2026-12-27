@@ -168,6 +168,7 @@ describe("squad price table on /team/[entryId]", () => {
     expect(region).not.toHaveTextContent("시간당");
     expect(region).toHaveTextContent("실제와 다를 수 있습니다");
     expect(region).toHaveTextContent("현지 시간");
+    expect(region).toHaveTextContent("가격 변동 화면보다 몇 분 늦을 수 있습니다");
     expect(region).toHaveTextContent("추정합니다");
     expect(within(region).getByRole("link", { name: "전체 선수 가격 변동" })).toHaveAttribute("href", "/price-changes");
 

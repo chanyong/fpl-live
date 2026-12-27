@@ -122,6 +122,9 @@ export function SquadPriceTable({ data }: { data: EntrySquadPayload }) {
                 {tr(`자료 기준 ${shortTime(data.priceAsOf)} · 시각은 현지 시간`, `Data as of ${shortTime(data.priceAsOf)} · local time`)}
               </span>
             ) : null}
+            <span className="block">
+              {tr("가격 변동 화면보다 몇 분 늦을 수 있습니다.", "May be a few minutes behind the price changes page.")}
+            </span>
           </p>
           <div className="overflow-x-auto">
             <table className="w-full border-separate border-spacing-0 text-left text-meta">
