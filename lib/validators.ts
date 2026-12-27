@@ -50,6 +50,9 @@ export const bootstrapStaticSchema = z.object({
       id: z.number(),
       name: z.string(),
       short_name: z.string(),
+      // Team strength (1-5), read by the item-based xP model; 0 when FPL does not send it.
+      strength_overall_home: z.number().nullable().optional().default(0).transform((value) => value ?? 0),
+      strength_overall_away: z.number().nullable().optional().default(0).transform((value) => value ?? 0),
       // Crest filenames key off code, not id.
       code: z.number().optional().default(0)
     })
@@ -243,6 +246,36 @@ export const liveSchema = z.object({
         )
         .optional()
         .default([])
+    })
+  )
+});
+
+const decimal = z.union([z.number(), z.string().min(1)]).transform(Number).pipe(z.number().finite());
+
+// The same /event/{gw}/live/ response as liveSchema, with the fields the item-based xP model needs. None has a
+// default: a missing field must fail the read (the site then falls back to xp1) rather than count as zero.
+export const liveStatsSchema = z.object({
+  elements: z.array(
+    z.object({
+      id: z.number(),
+      stats: z.object({
+        minutes: z.number(),
+        starts: z.number(),
+        goals_scored: z.number(),
+        assists: z.number(),
+        saves: z.number(),
+        bonus: z.number(),
+        yellow_cards: z.number(),
+        red_cards: z.number(),
+        own_goals: z.number(),
+        penalties_saved: z.number(),
+        penalties_missed: z.number(),
+        defensive_contribution: z.number(),
+        expected_goals: decimal,
+        expected_assists: decimal
+      }),
+      // Which matches the figures came from (none for a club without a match that week).
+      explain: z.array(z.object({ fixture: z.number() }))
     })
   )
 });

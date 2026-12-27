@@ -4,6 +4,7 @@ import {
   entryHistorySchema,
   entrySchema,
   fixturesSchema,
+  liveStatsSchema,
   liveSchema,
   picksSchema,
   priceChangeHistorySchema,
@@ -154,6 +155,10 @@ export function getEntryPicks(entryId: number, gw: number) {
 
 export function getEventLive(gw: number) {
   return fetchJson(`/event/${gw}/live/`, liveSchema);
+}
+
+export function getEventLiveStats(gw: number) {
+  return fetchJson(`/event/${gw}/live/`, liveStatsSchema);
 }
 
 export function getFixtures() {
