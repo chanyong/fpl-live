@@ -10,6 +10,7 @@ import { RecommendPanel } from "@/components/recommend-panel";
 import { SiteHeader } from "@/components/site-header";
 import { SquadList } from "@/components/squad-list";
 import { SquadPitch } from "@/components/squad-pitch";
+import { SquadPriceTable } from "@/components/squad-price-table";
 import { SquadStatusBar } from "@/components/squad-status-bar";
 import { TeamIdForm } from "@/components/team-id-form";
 import { isAllowedEntry } from "@/lib/ai/allowed-entry";
@@ -327,6 +328,10 @@ export function SquadPage({ entryId }: { entryId: number }) {
                 </p>
 
                 <SquadStatusBar data={data} className="lg:col-start-2 lg:row-start-2 lg:row-span-2" />
+
+                <div className="min-w-0 lg:col-start-1">
+                  <SquadPriceTable squad={data.squad} />
+                </div>
 
               {/* Issue #47: lineup, captain and transfer analysis only for the member who registered this team (the server checks it too). Everyone else sees one quiet line and no extra request; nothing is drawn until we know who is looking. */}
               {member.isPending ? null : (

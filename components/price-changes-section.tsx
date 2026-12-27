@@ -29,7 +29,7 @@ const PAGE_SIZE = 20;
 const POSITIONS: FplPosition[] = ["GKP", "DEF", "MID", "FWD"];
 
 /** Same five-step scale as the official chips: strong green → neutral → strong red. */
-const STATUS_STYLE: Record<PriceStatus, string> = {
+export const STATUS_STYLE: Record<PriceStatus, string> = {
   "very-likely-rise": "bg-[var(--accent)] text-white",
   "likely-rise": "bg-[#b9e6d2] text-[var(--accent-ink)]",
   "no-change": "bg-[var(--surface-strong)] text-[var(--muted)]",
@@ -37,12 +37,22 @@ const STATUS_STYLE: Record<PriceStatus, string> = {
   "very-likely-drop": "bg-[var(--danger)] text-white"
 };
 
+export function priceStatusLabels(tr: (ko: string, en: string) => string): Record<PriceStatus, string> {
+  return {
+    "very-likely-rise": tr("상승 매우 유력", "Very likely to rise"),
+    "likely-rise": tr("상승 유력", "Likely to rise"),
+    "no-change": tr("변동 가능성 낮음", "Unlikely to change"),
+    "likely-drop": tr("하락 유력", "Likely to drop"),
+    "very-likely-drop": tr("하락 매우 유력", "Very likely to drop")
+  };
+}
+
 /** Higher = stronger rise; used when sorting by the status column. */
 const STATUS_RANK: Record<PriceStatus, number> = Object.fromEntries(
   PRICE_STATUS_ORDER.map((status, index) => [status, PRICE_STATUS_ORDER.length - index])
 ) as Record<PriceStatus, number>;
 
-async function fetchPriceChanges(fallbackError: string) {
+export async function fetchPriceChanges(fallbackError: string) {
   const response = await fetch("/api/price-changes");
 
   if (!response.ok) {
@@ -52,7 +62,7 @@ async function fetchPriceChanges(fallbackError: string) {
   return (await response.json()) as PriceChangesResponse;
 }
 
-function signed(value: number) {
+export function signed(value: number) {
   return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
 }
 
@@ -89,7 +99,7 @@ function historyValue(change: PriceChangeEvent, key: HistoryKey) {
 }
 
 /** First click sorts high to low, a second flips it, a third returns to the official order. */
-function useSort<K extends string>() {
+export function useSort<K extends string>() {
   const [sort, setSort] = useState<{ key: K; dir: SortDir } | null>(null);
 
   function toggle(key: K) {
@@ -113,7 +123,7 @@ function applySort<T, K extends string>(rows: T[], sort: { key: K; dir: SortDir 
   return [...rows].sort((left, right) => factor * (value(left, sort.key) - value(right, sort.key)));
 }
 
-function SortHeader({
+export function SortHeader({
   label,
   active,
   dir,
@@ -391,13 +401,7 @@ function PredictionsTable({ players, nextUpdate, onSelect }: { players: PlayerSt
     return applySort(matched, sort, predictionValue);
   }, [players, filters.needle, filters.direction, filters.position, sort]);
 
-  const statusLabel: Record<PriceStatus, string> = {
-    "very-likely-rise": tr("상승 매우 유력", "Very likely to rise"),
-    "likely-rise": tr("상승 유력", "Likely to rise"),
-    "no-change": tr("변동 가능성 낮음", "Unlikely to change"),
-    "likely-drop": tr("하락 유력", "Likely to drop"),
-    "very-likely-drop": tr("하락 매우 유력", "Very likely to drop")
-  };
+  const statusLabel = priceStatusLabels(tr);
 
   const header = (key: PredictionKey) => ({
     active: sort?.key === key,
