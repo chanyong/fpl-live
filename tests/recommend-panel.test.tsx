@@ -158,8 +158,7 @@ describe("who sees the recommendation panel", () => {
     expect(screen.getByRole("link", { name: "로그인·가입" })).toHaveAttribute("href", "/journal");
     expect(screen.queryByRole("region", { name: "추천" })).not.toBeInTheDocument();
     expect(screen.queryByText(/추정·참고용 분석/)).not.toBeInTheDocument();
-    // The public price table (issue #105) reads /api/price-changes for everyone; nothing member-only is asked for.
-    expect(calls.map((call) => call.url).sort()).toEqual(["/api/entry-squad?entryId=777", "/api/journal/me", "/api/price-changes"]);
+    expect(calls.map((call) => call.url).sort()).toEqual(["/api/entry-squad?entryId=777", "/api/journal/me"]);
   });
 
   it("shows the same line to a member whose registered team is another one", async () => {

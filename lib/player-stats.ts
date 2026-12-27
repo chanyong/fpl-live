@@ -304,15 +304,7 @@ export async function getPriceChangeData(): Promise<PriceChangesResponse> {
   const elementsById = new Map(bootstrap.elements.map((element) => [element.id, element]));
   const players = bootstrap.elements
     .filter((element) => element.status !== "u")
-    .map((element) => {
-      // The update after next (issue #105): same bootstrap response, only one more projection read out of it.
-      const after = element.price_change_projections.find((projection) => projection.offset === 1);
-      return {
-        ...buildPlayerStat(element, teamsById, element.event_points),
-        afterProjectedPercent: after ? roundTo(after.projected_percent) : null,
-        afterLikelihood: after?.likelihood ?? 0
-      };
-    });
+    .map((element) => buildPlayerStat(element, teamsById, element.event_points));
   const history: PriceChangeEvent[] = log.flatMap((change) => {
     const element = elementsById.get(change.element);
 
@@ -332,12 +324,11 @@ export async function getPriceChangeData(): Promise<PriceChangesResponse> {
       }
     ];
   });
-  const upcomingUpdates = bootstrap.game_config.settings.price_change_deadlines
-    .filter((time) => new Date(time).getTime() > Date.now())
-    .slice(0, 2);
-  const nextUpdate = upcomingUpdates[0] ?? null;
+  const nextUpdate =
+    bootstrap.game_config.settings.price_change_deadlines.find((time) => new Date(time).getTime() > Date.now()) ??
+    null;
 
-  const data = { players, history, nextUpdate, upcomingUpdates, fetchedAt: Date.now() };
+  const data = { players, history, nextUpdate };
   priceCache = { data, expiresAt: Date.now() + PRICE_CACHE_TTL_MS };
   // No-op unless PRICE_PREDICTION_LOG_DIR is set; uses the data above, no extra FPL calls.
   void recordPredictionSnapshot(data);

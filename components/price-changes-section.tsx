@@ -52,7 +52,7 @@ const STATUS_RANK: Record<PriceStatus, number> = Object.fromEntries(
   PRICE_STATUS_ORDER.map((status, index) => [status, PRICE_STATUS_ORDER.length - index])
 ) as Record<PriceStatus, number>;
 
-export async function fetchPriceChanges(fallbackError: string) {
+async function fetchPriceChanges(fallbackError: string) {
   const response = await fetch("/api/price-changes");
 
   if (!response.ok) {

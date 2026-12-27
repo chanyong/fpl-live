@@ -239,6 +239,6 @@ npm run build
 - **되돌릴 때**: 이 PR을 revert하면 옛 `latest()`가 `basis.mode="full"` 행을 순위 답으로 읽어 그 GW·언어의 AI 의견 화면이 깨질 수 있다. 되돌리기 전에 해당 GW의 full 행을 지우거나 다음 GW까지 기다린다(운영 DB 쓰기는 관제 창, L2).
 
 ## 2026-12-27 내 스쿼드 가격 변동 표 (#105)
-- `/team/[entryId]`의 `components/squad-price-table.tsx`, 계산은 `lib/squad-price.ts`. `/api/entry-squad`(구매가 추정)와 `/api/price-changes`(진행률·예상치)를 선수 ID로 합친다. FPL 호출 추가 없음: `/api/price-changes`에 `afterProjectedPercent`·`afterLikelihood`(projections offset 1), `upcomingUpdates`, `fetchedAt`만 더했다.
-- 예상 시점: `likelihood` ±4·±5 또는 |예상 진행률| ≥ 100 → 다음 변동, offset 1 → 그다음 변동, 아니면 2일 넘음. 잠금·보정 중은 그대로 표시.
-- 시간당(약) = (offset1 − offset0) / 24. FPL `price_change_hourly_rate`는 단위를 알 수 없어 쓰지 않는다(12-27 응답에서 예상치 차이 대비 비율이 15~1300배로 제각각).
+- `/team/[entryId]`의 `components/squad-price-table.tsx`, 계산은 `lib/squad-price.ts`. 값은 모두 `/api/entry-squad` 응답에 있다(`squad[].price`, `priceUpdates`, `priceAsOf`): 스쿼드가 이미 읽는 bootstrap(60초 메모)에서 꺼낸다. 팀 화면은 `/api/price-changes`를 부르지 않아 FPL 호출이 늘지 않는다. 스쿼드 5분 캐시만큼 늦을 수 있어 화면에 자료 기준 시각을 쓴다.
+- 예상 시점: `likelihood` ±4·±5 또는 |예상 진행률| ≥ 100 → 다음 변동, offset 1 → 그다음 변동, 아니면 '다음 두 번 변동에서 예상 없음'. 잠금·보정 중은 그대로 표시.
+- 시간당 진행은 넣지 않는다(`price_change_hourly_rate` 단위를 알 수 없고, 예상치 차이에서 유도한 값은 측정값이 아님).

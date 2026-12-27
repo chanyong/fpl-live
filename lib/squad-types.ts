@@ -7,6 +7,18 @@ export type SquadFixture = { opponent: string; home: boolean; difficulty: number
 /** One gameweek of a player's outlook: no games is a blank week, two is a double. */
 export type SquadOutlookWeek = { gw: number; games: SquadFixture[] };
 
+/** FPL's price figures for a squad player, read from the same bootstrap as the rest of the squad (issue #105). */
+export type SquadPrice = {
+  priceChangePercent: number;
+  /** FPL's projection at the coming update, and at the one after (null when it gives none). */
+  projectedPercent: number;
+  priceLikelihood: number;
+  afterProjectedPercent: number | null;
+  afterLikelihood: number;
+  priceLockedUntil: string | null;
+  priceCalibrating: boolean;
+};
+
 export type SquadPlayer = {
   elementId: number;
   webName: string;
@@ -38,6 +50,8 @@ export type SquadPlayer = {
   fixtures: SquadFixture[];
   /** Issue #74: the next 5 gameweeks from `nextGw`, one entry per week (absent in older cached payloads). */
   outlook?: SquadOutlookWeek[];
+  /** Null or absent when FPL lists no price figures for him (left the league). */
+  price?: SquadPrice | null;
 };
 
 export type SquadTransferSummary = {
@@ -74,4 +88,8 @@ export type EntrySquadPayload = {
   chips: ChipStatus[];
   transfers: SquadTransferSummary;
   fetchedAt: number;
+  /** The next two scheduled price updates, ISO times. */
+  priceUpdates?: string[];
+  /** When the server read the price figures from FPL, epoch ms. */
+  priceAsOf?: number;
 };

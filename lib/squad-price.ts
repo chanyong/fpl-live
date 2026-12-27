@@ -1,10 +1,10 @@
 import { priceStatus, type PriceStatus } from "@/lib/price-changes";
-import type { SquadPlayer } from "@/lib/squad-types";
-import type { FplPosition, PricePlayer } from "@/lib/types";
+import type { SquadPlayer, SquadPrice } from "@/lib/squad-types";
+import type { FplPosition } from "@/lib/types";
 
 /**
- * The squad price table (issue #105): the squad from /api/entry-squad joined with FPL's own price figures from
- * /api/price-changes. Nothing is predicted here; it only reads FPL's progress and projections.
+ * The squad price table (issue #105), built from /api/entry-squad alone, so it costs FPL no extra call.
+ * Nothing is predicted here; it only reads FPL's progress and projections.
  */
 
 /** `next`: the coming update; `after`: the one following it; `later`: neither. */
@@ -27,15 +27,13 @@ export type SquadPriceRow = {
   cost: number;
   purchaseCost: number | null;
   progress: number | null;
-  /** Percentage points per hour, from FPL's two projections; null when they are not both there. */
-  hourly: number | null;
   lockedUntil: string | null;
   timing: PriceTiming;
 };
 
 const directionOf = (value: number) => (value > 0 ? "rise" : value < 0 ? "drop" : null);
 
-export function priceTiming(player: PricePlayer, now = Date.now()): PriceTiming {
+export function priceTiming(player: SquadPrice, now = Date.now()): PriceTiming {
   const none = { direction: null, status: null };
   if (player.priceLockedUntil && new Date(player.priceLockedUntil).getTime() > now) {
     return { window: "locked", ...none };
@@ -65,25 +63,10 @@ export function priceTiming(player: PricePlayer, now = Date.now()): PriceTiming 
   return { window: after === null ? "unknown" : "later", ...none };
 }
 
-/**
- * FPL's `price_change_hourly_rate` has no documented unit, so it is not shown. Instead: the step between the
- * two projections (24 hours apart) divided by 24.
- */
-export function hourlyProgress(player: PricePlayer) {
-  const after = player.afterProjectedPercent ?? null;
-  if (after === null || player.priceLockedUntil || player.priceCalibrating) {
-    return null;
-  }
-
-  return Math.round(((after - player.projectedPercent) / 24) * 100) / 100;
-}
-
-export function buildSquadPriceRows(squad: SquadPlayer[], players: PricePlayer[], now = Date.now()): SquadPriceRow[] {
-  const byId = new Map(players.map((player) => [player.id, player]));
-
+export function buildSquadPriceRows(squad: SquadPlayer[], now = Date.now()): SquadPriceRow[] {
   return squad.map((member) => {
-    // FPL drops players who have left the league from the price list; they keep their row with blanks.
-    const price = byId.get(member.elementId);
+    // No figures for a player who has left the league; he keeps his row with blanks.
+    const price = member.price ?? null;
 
     return {
       elementId: member.elementId,
@@ -91,17 +74,16 @@ export function buildSquadPriceRows(squad: SquadPlayer[], players: PricePlayer[]
       teamShortName: member.teamShortName,
       position: member.position,
       pickPosition: member.pickPosition,
-      cost: price?.cost ?? member.nowCost,
+      cost: member.nowCost,
       purchaseCost: member.purchaseCost,
       progress: price ? price.priceChangePercent : null,
-      hourly: price ? hourlyProgress(price) : null,
       lockedUntil: price?.priceLockedUntil ?? null,
       timing: price ? priceTiming(price, now) : { window: "unknown", direction: null, status: null }
     };
   });
 }
 
-export type SquadPriceSortKey = "cost" | "purchase" | "progress" | "hourly" | "timing";
+export type SquadPriceSortKey = "cost" | "purchase" | "progress" | "timing";
 
 const WINDOW_RANK: Record<PriceWindow, number | null> = {
   next: 3,
@@ -120,8 +102,6 @@ function sortValue(row: SquadPriceRow, key: SquadPriceSortKey) {
       return row.purchaseCost;
     case "progress":
       return row.progress;
-    case "hourly":
-      return row.hourly;
     case "timing":
       return WINDOW_RANK[row.timing.window];
   }

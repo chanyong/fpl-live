@@ -245,21 +245,11 @@ export type PriceChangeEvent = {
   costAfter: number;
 };
 
-/** A player on the price screens, with FPL's projection for the update after next (issue #105). */
-export type PricePlayer = PlayerStat & {
-  afterProjectedPercent?: number | null;
-  afterLikelihood?: number;
-};
-
 export type PriceChangesResponse = {
-  players: PricePlayer[];
+  players: PlayerStat[];
   history: PriceChangeEvent[];
   /** ISO time of the next scheduled price update, or null when FPL lists none. */
   nextUpdate: string | null;
-  /** The next two scheduled updates (absent in older responses). */
-  upcomingUpdates?: string[];
-  /** When the server read this data from FPL, epoch ms. */
-  fetchedAt?: number;
 };
 
 export type TeamFixtureOutlook = {

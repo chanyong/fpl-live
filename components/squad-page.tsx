@@ -330,7 +330,7 @@ export function SquadPage({ entryId }: { entryId: number }) {
                 <SquadStatusBar data={data} className="lg:col-start-2 lg:row-start-2 lg:row-span-2" />
 
                 <div className="min-w-0 lg:col-start-1">
-                  <SquadPriceTable squad={data.squad} />
+                  <SquadPriceTable data={data} />
                 </div>
 
               {/* Issue #47: lineup, captain and transfer analysis only for the member who registered this team (the server checks it too). Everyone else sees one quiet line and no extra request; nothing is drawn until we know who is looking. */}

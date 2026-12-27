@@ -1,20 +1,12 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useLocale } from "@/components/locale-provider";
-import {
-  STATUS_STYLE,
-  SortHeader,
-  fetchPriceChanges,
-  priceStatusLabels,
-  signed,
-  useSort
-} from "@/components/price-changes-section";
+import { STATUS_STYLE, SortHeader, priceStatusLabels, signed, useSort } from "@/components/price-changes-section";
 import { daysUntilUnlock } from "@/lib/price-changes";
 import { formatMoney } from "@/lib/season-summary";
 import { buildSquadPriceRows, sortSquadPriceRows, type SquadPriceRow, type SquadPriceSortKey } from "@/lib/squad-price";
-import type { SquadPlayer } from "@/lib/squad-types";
+import type { EntrySquadPayload } from "@/lib/squad-types";
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
@@ -63,7 +55,7 @@ function Timing({ row, updates }: { row: SquadPriceRow; updates: string[] }) {
     return <span className={muted}>{tr("보정 중", "Calibrating")}</span>;
   }
   if (window === "later") {
-    return <span className={muted}>{tr("2일 넘음", "Over 2 days")}</span>;
+    return <span className={muted}>{tr("다음 두 번 변동에서 예상 없음", "Not expected in the next two updates")}</span>;
   }
   if (window !== "next" && window !== "after") {
     return <span className={muted}>{tr("자료 없음", "No data")}</span>;
@@ -88,21 +80,19 @@ function Timing({ row, updates }: { row: SquadPriceRow; updates: string[] }) {
   );
 }
 
-/** Price watch for the fifteen players of one squad (issue #105). */
-export function SquadPriceTable({ squad }: { squad: SquadPlayer[] }) {
+/** Price watch for the fifteen players of one squad (issue #105). Reads only the squad payload. */
+export function SquadPriceTable({ data }: { data: EntrySquadPayload }) {
   const { tr } = useLocale();
   const { sort, toggle } = useSort<SquadPriceSortKey>();
-  const fallback = tr("가격 예상 자료를 불러오지 못했습니다.", "Could not load price predictions.");
-  // Same query and server route as /price-changes; no new call to FPL of its own.
-  const query = useQuery({ queryKey: ["price-changes"], queryFn: () => fetchPriceChanges(fallback), staleTime: 60_000 });
+  const { squad } = data;
 
   if (squad.length === 0) {
     return null;
   }
 
-  const data = Array.isArray(query.data?.players) ? query.data : null;
-  const updates = data?.upcomingUpdates ?? (data?.nextUpdate ? [data.nextUpdate] : []);
-  const rows = data ? sortSquadPriceRows(buildSquadPriceRows(squad, data.players), sort) : [];
+  const hasPrices = squad.some((player) => player.price);
+  const updates = data.priceUpdates ?? [];
+  const rows = sortSquadPriceRows(buildSquadPriceRows(squad), sort);
   const header = (key: SquadPriceSortKey, ko: string, en: string) => (
     <SortHeader label={tr(ko, en)} active={sort?.key === key} dir={sort?.dir ?? "desc"} onSort={() => toggle(key)} />
   );
@@ -120,16 +110,16 @@ export function SquadPriceTable({ squad }: { squad: SquadPlayer[] }) {
         </Link>
       </div>
 
-      {data ? (
+      {hasPrices ? (
         <>
           <p className="mb-1 text-caption text-[var(--muted)]">
             {tr(
               "FPL 공식 자료의 예상치이며 실제와 다를 수 있습니다.",
               "These are projections from FPL's official data and may not happen."
             )}
-            {data.fetchedAt ? (
+            {data.priceAsOf ? (
               <span className="ml-1 whitespace-nowrap tabular-nums">
-                {tr(`자료 기준 ${shortTime(data.fetchedAt)}`, `Data as of ${shortTime(data.fetchedAt)}`)}
+                {tr(`자료 기준 ${shortTime(data.priceAsOf)} · 시각은 현지 시간`, `Data as of ${shortTime(data.priceAsOf)} · local time`)}
               </span>
             ) : null}
           </p>
@@ -145,10 +135,7 @@ export function SquadPriceTable({ squad }: { squad: SquadPlayer[] }) {
                     </span>
                   </th>
                   <th scope="col" className={th}>
-                    <span className="flex flex-col items-start">
-                      {header("progress", "진행률", "Progress")}
-                      {header("hourly", "시간당(약)", "Per hour (approx.)")}
-                    </span>
+                    {header("progress", "진행률", "Progress")}
                   </th>
                   <th scope="col" className={th}>{header("timing", "예상 시점", "When")}</th>
                 </tr>
@@ -157,7 +144,9 @@ export function SquadPriceTable({ squad }: { squad: SquadPlayer[] }) {
                 {rows.map((row) => (
                   <tr key={row.elementId}>
                     <th scope="row" className="border-t border-[var(--border)] py-1.5 pr-1 text-left align-top font-semibold">
-                      <span className="block [overflow-wrap:anywhere]">{row.webName}</span>
+                      <span title={row.webName} className="block max-w-[6.75rem] truncate sm:max-w-none">
+                        {row.webName}
+                      </span>
                       <span className="block whitespace-nowrap text-caption font-normal text-[var(--muted)]">
                         {row.teamShortName} · {row.position}
                       </span>
@@ -169,11 +158,8 @@ export function SquadPriceTable({ squad }: { squad: SquadPlayer[] }) {
                         {formatMoney(row.purchaseCost)}
                       </span>
                     </td>
-                    <td className={`${td} w-[30%]`}>
+                    <td className={`${td} sm:w-[30%]`}>
                       <Progress value={row.progress} />
-                      <span className="mt-0.5 block whitespace-nowrap text-caption tabular-nums text-[var(--muted)]">
-                        {row.hourly === null ? "-" : tr(`약 ${signedHourly(row.hourly)}/시`, `≈ ${signedHourly(row.hourly)}/h`)}
-                      </span>
                     </td>
                     <td className={td}>
                       <Timing row={row} updates={updates} />
@@ -185,28 +171,16 @@ export function SquadPriceTable({ squad }: { squad: SquadPlayer[] }) {
           </div>
           <p className="mt-2 text-caption leading-relaxed text-[var(--muted)]">
             {tr(
-              "구매가는 FPL에 로그인해야 볼 수 있어 공개 이적 기록(기록이 없으면 처음 팀을 만든 때의 가격)으로 추정합니다. 시간당 진행은 FPL의 다음 두 번 예상치 차이를 24시간으로 나눈 대략의 값(%p)입니다.",
-              "The price paid is only shown after logging in to FPL, so it is estimated from public transfer records (or the price when the squad was first built). Per hour is the difference between FPL's next two projections divided by 24 (percentage points)."
+              "구매가는 FPL에 로그인해야 볼 수 있어 공개 이적 기록(기록이 없으면 처음 팀을 만든 때의 가격)으로 추정합니다.",
+              "The price paid is only shown after logging in to FPL, so it is estimated from public transfer records (or the price when the squad was first built)."
             )}
           </p>
         </>
-      ) : query.isLoading ? (
-        <p role="status" className="py-4 text-center text-body text-[var(--muted)]">
-          {tr("가격 예상 자료를 불러오는 중…", "Loading price predictions…")}
-        </p>
       ) : (
-        // A side section: a quiet status, not an alert that would interrupt the squad screen.
-        <div role="status" className="py-3 text-body text-[var(--muted)]">
-          {fallback}
-          <button type="button" onClick={() => void query.refetch()} className="ml-2 font-semibold text-[var(--accent)] underline underline-offset-4">
-            {tr("다시 시도", "Retry")}
-          </button>
-        </div>
+        <p role="status" className="py-3 text-body text-[var(--muted)]">
+          {tr("가격 예상 자료가 없습니다.", "No price predictions available.")}
+        </p>
       )}
     </section>
   );
-}
-
-function signedHourly(value: number) {
-  return `${value > 0 ? "+" : ""}${value.toFixed(2)}%p`;
 }
