@@ -20,6 +20,7 @@ import { getNextDeadline } from "@/lib/gameweek";
  * six gameweeks, pure data: the same input always gives the same table.
  */
 export const XP_MODEL_VERSION = "xp1";
+export type XpModelVersion = typeof XP_MODEL_VERSION | "items1";
 
 /** Every tunable number of xp1 lives here. They are starting values, not fitted; the backtest tunes them. */
 export const XP_PARAMS = {
@@ -63,6 +64,7 @@ export type XpElement = {
 };
 
 export type XpFixtureRow = {
+  id?: number;
   event: number | null;
   team_h: number;
   team_a: number;
@@ -113,7 +115,8 @@ export type XpPlayer = {
 };
 
 export type XpTable = {
-  modelVersion: typeof XP_MODEL_VERSION;
+  /** "xp1", or "items1" when the item-based model built the table. */
+  modelVersion: XpModelVersion;
   /** First gameweek whose deadline has not passed; the table starts here. */
   targetGw: number;
   /** ISO time of that deadline, if FPL gave one. */

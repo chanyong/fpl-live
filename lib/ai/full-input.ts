@@ -8,7 +8,8 @@ import {
   type FullPlan,
   type FullPlayerFacts
 } from "@/lib/ai/full-schema";
-import { buildAiInput, stableStringify } from "@/lib/ai/input-bundle";
+import { ITEMS_MODEL_VERSION } from "@/lib/xp/items-model";
+import { buildAiInput, ITEMS_EXPLAINED, stableStringify } from "@/lib/ai/input-bundle";
 import type { PlayerMetaMap } from "@/lib/ai/players";
 import { FULL_MAX_TOKENS } from "@/lib/ai/config";
 import type { XpTable } from "@/lib/xp/model";
@@ -30,6 +31,13 @@ export class FullUnavailableError extends Error {
     super(code);
     this.name = "FullUnavailableError";
   }
+}
+
+const XP1_EXPLAINED =
+  "xp1 is a simple estimate from form, points per game, start ratio, fixture difficulty and home or away; treat it as rough and say when a call is close.";
+
+export function fullSystemPromptFor(modelVersion: string) {
+  return modelVersion === ITEMS_MODEL_VERSION ? FULL_SYSTEM_PROMPT.replace(XP1_EXPLAINED, ITEMS_EXPLAINED) : FULL_SYSTEM_PROMPT;
 }
 
 export const FULL_SYSTEM_PROMPT = `You are the analysis layer of a Fantasy Premier League assistant. A rules engine has already computed lineup options, captain candidates, transfer scenarios and a pool of transfer candidates (see the data). In this mode YOU choose the whole plan for the next gameweek yourself: the transfers (or a chip), the starting eleven, the bench order, the captain and the vice-captain, and you say why for every player. A person makes the final decision. A program checks every FPL rule on your answer; one broken rule discards the whole answer.
@@ -164,7 +172,7 @@ export function buildFullInput(args: {
   const cardsOf = (ids: number[]) => Object.fromEntries([...new Set(ids)].map((id) => [String(id), cardOf(id)]));
 
   return {
-    system: FULL_SYSTEM_PROMPT,
+    system: fullSystemPromptFor(payload.modelVersion),
     user,
     inputHash,
     schema: { ...FULL_OUTPUT_JSON_SCHEMA },

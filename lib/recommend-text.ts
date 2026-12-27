@@ -18,6 +18,14 @@ const ASSUMPTIONS: Record<string, Pair> = {
     ko: "기대 점수(xP)는 최근 성적(폼·경기당 점수), 선발 비율, 상대 난이도, 홈/원정만 반영한 단순 추정이며 예측이 아닙니다.",
     en: "Expected points use form, points per game, start ratio, fixture difficulty and home/away only; they are estimates, not forecasts."
   },
+  items_rules: {
+    ko: "기대 점수(xP)는 출전·골·도움·무실점·선방·보너스·경고 같은 점수 항목을 이번 시즌 기록과 팀 전력으로 따로 추정해 더한 값이며 예측이 아닙니다.",
+    en: "Expected points add up appearance, goals, assists, clean sheet, saves, bonus and card estimates from this season's records and team strength; they are estimates, not forecasts."
+  },
+  items_far_weeks: {
+    ko: "FPL의 출전 가능성 수치는 다음 게임위크에만 적용하고, 그 뒤 주는 리그를 떠나지 않은 선수를 모두 뛸 수 있다고 봅니다.",
+    en: "FPL's chance of playing applies to the next gameweek only; later weeks assume every player still in the league is fit."
+  },
   chance_next_gw_only: {
     ko: "FPL의 출전 가능성 수치는 다음 게임위크에만 적용하고, 그 뒤 주는 선발 비율로 계산합니다.",
     en: "FPL's chance of playing applies to the next gameweek only; later weeks use the start ratio."

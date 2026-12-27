@@ -6,7 +6,8 @@ import type { FplPosition } from "@/lib/types";
 import { buildChipExplanations, type ChipExplanation } from "@/lib/xp/chip-explain";
 import { buildCaptainCandidates, type CaptainCandidate } from "@/lib/xp/captain";
 import { buildLineups, type LineupCandidate } from "@/lib/xp/lineup";
-import { XP_MODEL_VERSION, type XpPlayer, type XpTable } from "@/lib/xp/model";
+import { ITEMS_MODEL_VERSION } from "@/lib/xp/items-model";
+import type { XpModelVersion, XpPlayer, XpTable } from "@/lib/xp/model";
 import { getTransfers } from "@/lib/xp/transfer-service";
 import type { TransferHorizon, TransferSearchResult } from "@/lib/xp/transfer-search";
 import { getXpTable } from "@/lib/xp/xp-table";
@@ -33,7 +34,7 @@ export type RecommendAssumption = { code: string; text: string };
 
 export type EntryRecommendBase = {
   entryId: number;
-  modelVersion: typeof XP_MODEL_VERSION;
+  modelVersion: XpModelVersion;
   /** Gameweek the xP and the candidates are for: the first whose deadline has not passed. */
   targetGw: number;
   /** Gameweek the squad was read from (the last deadline that passed); null when the team has no history. */
@@ -123,6 +124,23 @@ export const ASSUMPTIONS: RecommendAssumption[] = [
   }
 ];
 
+/** The assumption lines describe the model that actually built the table. */
+export function assumptionsFor(modelVersion: XpModelVersion): RecommendAssumption[] {
+  if (modelVersion !== ITEMS_MODEL_VERSION) return ASSUMPTIONS;
+  return ASSUMPTIONS.map((assumption) => ITEMS_ASSUMPTIONS[assumption.code] ?? assumption);
+}
+
+const ITEMS_ASSUMPTIONS: Record<string, RecommendAssumption> = {
+  xp1_rules: {
+    code: "items_rules",
+    text: "Expected points add up appearance, goals, assists, clean sheet, saves, bonus and card estimates from this season's records and team strength; they are estimates, not forecasts."
+  },
+  chance_next_gw_only: {
+    code: "items_far_weeks",
+    text: "FPL's chance of playing applies to the next gameweek only; later weeks assume every player still in the league is fit."
+  }
+};
+
 function toRecommendPlayer(player: EntrySquadPayload["squad"][number], xp: XpPlayer | undefined): RecommendPlayer {
   return {
     elementId: player.elementId,
@@ -185,7 +203,7 @@ export function buildEntryRecommend(squad: EntrySquadPayload, table: XpTable): E
     players,
     lineups,
     captains,
-    assumptions: ASSUMPTIONS
+    assumptions: assumptionsFor(table.modelVersion)
   };
 }
 

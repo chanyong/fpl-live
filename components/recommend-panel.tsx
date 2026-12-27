@@ -191,10 +191,15 @@ export function RecommendPanel({ entryId, fdrHorizon = 3, onFdrHorizon }: { entr
                 "The analysis below is an estimate for reference. The final call is yours. It is based on the squad at the last deadline; selling prices and free transfers are estimates."
               )}
           {" "}
-          {tr(
-            "기대 점수는 최근 성적과 일정만 반영한 단순 추정이라 비싼 선수를 낮게 볼 수 있습니다.",
-            "Expected points use only recent form and fixtures, a simple estimate that can under-rate expensive players."
-          )}
+          {data?.modelVersion === "items1"
+            ? tr(
+                "기대 점수는 점수 항목별 추정을 더한 값이라 실제 점수와 차이가 클 수 있습니다.",
+                "Expected points add up per-item estimates and can differ a lot from real scores."
+              )
+            : tr(
+                "기대 점수는 최근 성적과 일정만 반영한 단순 추정이라 비싼 선수를 낮게 볼 수 있습니다.",
+                "Expected points use only recent form and fixtures, a simple estimate that can under-rate expensive players."
+              )}
         </p>
         {data ? (
           <p className="text-caption text-[var(--muted)]">
