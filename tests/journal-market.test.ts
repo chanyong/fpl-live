@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { analyzeSeason, analyzeWeek } from "@/lib/journal/lessons";
+import { said } from "./helpers/lesson-text";
 import { buildMarket, type SnapshotMarket } from "@/lib/journal/market";
 import { runMarketBackfill, runSnapshotJob, type FplSource } from "@/lib/journal/service";
 import type { JournalStore } from "@/lib/journal/types";
@@ -83,7 +84,7 @@ function week(gw: number, extra: Partial<WeeklySnapshot> & { ids?: number[]; sco
   };
 }
 const map = (items: WeeklySnapshot[]) => new Map(items.map((item) => [item.gw, item]));
-const kindsText = (snapshot: WeeklySnapshot, byGw: Map<number, WeeklySnapshot>) => analyzeWeek(snapshot, byGw).lessons.map((line) => line.ko).join(" ");
+const kindsText = (snapshot: WeeklySnapshot, byGw: Map<number, WeeklySnapshot>) => analyzeWeek(snapshot, byGw).lessons.map((lesson) => said(lesson)).join(" / ");
 
 describe("missed high scorers", () => {
   it("splits form from surprise, and keeps price, position and the club limit", () => {
@@ -103,14 +104,14 @@ describe("missed high scorers", () => {
     expect(missed.known).toEqual([]);
     expect(missed.surprise).toEqual([]);
     expect(missed.plain[0].name).toBe("Surprise");
-    expect(kindsText(current, map([current]))).not.toContain("깜짝");
+    expect(kindsText(current, map([current]))).not.toContain("예상 밖");
   });
 
   it("never words a surprise as a mistake", () => {
     const current = week(5, { scores: { 20: 1, 21: 15 } });
-    const lesson = analyzeWeek(current, map([current])).lessons.find((line) => line.ko.includes("Surprise"))!;
-    expect(`${lesson.ko} ${lesson.en}`).not.toMatch(/놓|잘못|missed|wrong|should/i);
-    expect(lesson.ko).toContain("깜짝");
+    const lesson = analyzeWeek(current, map([current])).lessons.find((item) => said(item).includes("Surprise"))!;
+    expect(`${said(lesson)} ${said(lesson, "en")}`).not.toMatch(/놓|잘못|missed|wrong|should/i);
+    expect(lesson.kind).toBe("surprise");
   });
 
   it("leaves the group out when the record has no market", () => {
@@ -125,15 +126,15 @@ describe("transfer results", () => {
     const weeks = [week(1), week(2, { ids: swapped, transferCost: 4, scores: { 21: 10, 9: 1 } }), week(3, { ids: swapped, scores: { 21: 6, 9: 1 } }), week(4, { ids: swapped, scores: { 21: 2, 9: 3 } })];
     const byGw = map(weeks);
     expect(analyzeWeek(weeks[1], byGw).transferResult).toEqual({ chip: null, inPoints: 10, outPoints: 1, net: 5, later: { weeks: 3, net: 9 } });
-    expect(kindsText(weeks[1], byGw)).toContain("감점 4점까지 빼면 +5점");
-    expect(kindsText(weeks[3], byGw)).toContain("GW2에 들인 Surprise: 3주 누적 손익 +9점");
+    expect(kindsText(weeks[1], byGw)).toContain("+5점 | 들인 Surprise 10, 내보낸 Fake9 1 | [감점 4점 반영]");
+    expect(kindsText(weeks[3], byGw)).toContain("+9점 | GW2 Surprise, 내보낸 선수 대비 | [감점 반영]");
   });
 
   it("keeps wildcard and free hit weeks apart", () => {
     const weeks = [week(1), week(2, { ids: swapped, chip: "freehit", scores: { 21: 10 } }), week(3)];
     const result = analyzeWeek(weeks[1], map(weeks));
     expect(result.transferResult).toMatchObject({ chip: "freehit", later: null });
-    expect(result.lessons.some((line) => line.ko.startsWith("프리 히트"))).toBe(true);
+    expect(result.lessons.map((lesson) => lesson.kind)).toContain("chip-freehit");
     expect(analyzeSeason(weeks).net).toBeNull();
   });
 });
@@ -148,14 +149,14 @@ describe("sold players and repeated advice", () => {
     expect(current.market!.top.map((player) => player.name)).toContain("Surprise");
   });
 
-  it("does not repeat a piece of advice within six weeks", () => {
+  it("does not repeat an action sentence within six weeks", () => {
     const weeks = Array.from({ length: 8 }, (_, index) => week(index + 1, { benchPoints: 14, scores: { 20: 12, 13: 11, 8: 14 }, absent: [2] }));
     const byGw = map(weeks);
-    const advice = weeks.map((item) => analyzeWeek(item, byGw).lessons.flatMap((line) => line.ko.split(". ").slice(1).join(". ").match(/[^.]*(세요|니다)\./g) ?? []));
-    const asked = (line: string) => line.trim().endsWith("세요.");
-    for (let index = 1; index < advice.length; index += 1) {
-      const recent = advice.slice(Math.max(0, index - 6), index).flat().filter(asked);
-      for (const line of advice[index].filter(asked)) expect(recent).not.toContain(line);
+    const actions = weeks.map((item) => analyzeWeek(item, byGw).lessons.flatMap((lesson) => (lesson.action ? [lesson.action.ko] : [])));
+    expect(actions.flat().length).toBeGreaterThan(2);
+    for (let index = 1; index < actions.length; index += 1) {
+      const recent = actions.slice(Math.max(0, index - 6), index).flat();
+      for (const action of actions[index]) expect(recent).not.toContain(action);
     }
   });
 });
@@ -166,9 +167,8 @@ describe("auto substitutions", () => {
     const ids = IDS.map((id) => (id === 2 ? 13 : id === 13 ? 2 : id));
     const current = week(1, { ids, scores: { 13: 7, 2: 0 }, absent: [2], autoSubs: [{ in: 13, out: 2 }], average: undefined });
     const players = current.players!.map((player, index) => ({ ...player, type: TYPES[index] }));
-    const line = analyzeWeek({ ...current, players }, map([{ ...current, players }])).lessons.find((item) => item.ko.includes("미출전"))!;
-    expect(line.ko).toContain("선발 Fake2 미출전");
-    expect(line.ko).toContain("자동 교체 Fake13 덕분에 7점");
+    const lesson = analyzeWeek({ ...current, players }, map([{ ...current, players }])).lessons.find((item) => item.kind.startsWith("noshow"))!;
+    expect(said(lesson)).toContain("선발 1명 결장 | 교체로 +7점 | Fake2 결장");
   });
 });
 
@@ -176,29 +176,31 @@ describe("varied lessons", () => {
   const weeks = Array.from({ length: 8 }, (_, index) => week(index + 1, { benchPoints: 14, scores: { 20: 12, 13: 11, 8: 14, 21: index % 2 ? 13 : 1 }, absent: index % 3 === 0 ? [2] : [] }));
   const byGw = map(weeks);
 
-  it("gives two to four lessons and does not tell the same kind two weeks running", () => {
-    const first = weeks.map((item) => analyzeWeek(item, byGw).lessons.map((line) => line.ko));
-    for (const lines of first) expect(lines.length >= 2 && lines.length <= 4).toBe(true);
-    // The same situation every week must not read the same every week.
-    const opening = (line: string) => line.replace(/[A-Za-z0-9+\-]+/g, "").slice(0, 8);
-    for (let index = 1; index < first.length; index += 1) {
-      const repeated = first[index].filter((line) => first[index - 1].map(opening).includes(opening(line)));
-      expect(repeated.length).toBeLessThan(first[index].length);
+  it("gives one to four lessons and does not tell the same kind two weeks running", () => {
+    const first = weeks.map((item) => analyzeWeek(item, byGw).lessons.map((lesson) => lesson.kind));
+    // Only the big-week line, which leaves the average out, may stand alone.
+    for (const kinds of first) {
+      expect(kinds.length).toBeGreaterThanOrEqual(kinds.includes("good") ? 1 : 2);
+      expect(kinds.length).toBeLessThanOrEqual(4);
     }
-    expect(new Set(first.flat().map(opening)).size).toBeGreaterThanOrEqual(5);
+    // The same situation every week must not read the same every week.
+    for (let index = 1; index < first.length; index += 1) {
+      expect(first[index].filter((kind) => first[index - 1].includes(kind)).length).toBeLessThan(first[index].length);
+    }
+    expect(new Set(first.flat()).size).toBeGreaterThanOrEqual(5);
   });
 
   it("is the same whichever week is asked first, and never blames", () => {
     const forwards = weeks.map((item) => analyzeWeek(item, map(weeks)).lessons);
     const fresh = map(weeks);
     expect([...weeks].reverse().map((item) => analyzeWeek(item, fresh).lessons).reverse()).toEqual(forwards);
-    for (const line of forwards.flat()) expect(`${line.ko} ${line.en}`).not.toMatch(/잘못|wrong/i);
+    for (const lesson of forwards.flat()) expect(`${said(lesson)} ${said(lesson, "en")}`).not.toMatch(/잘못|wrong/i);
   });
 
   it("names the bench players when it talks about the bench", () => {
     const current = week(1, { benchPoints: 14, scores: { 13: 11 }, average: undefined });
-    const line = analyzeWeek(current, map([current])).lessons.find((item) => item.ko.startsWith("후보"))!;
-    expect(line.ko).toContain("Fake13 11점");
+    const lesson = analyzeWeek(current, map([current])).lessons.find((item) => item.kind === "bench")!;
+    expect(said(lesson)).toContain("11점 | Fake13");
   });
 
   it("says nothing it has no record for", () => {

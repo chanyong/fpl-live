@@ -1,0 +1,20 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`lesson wording (issue #113) > still picks the same lessons in the same order 1`] = `
+[
+  "chip-bboost,noshow-sub,captain-gap",
+  "transfer-hit,average-up",
+  "chip-bboost,missed,noshow-sub",
+  "transfer-even,bench,surprise",
+  "noshow-sub,missed,followup-down",
+  "transfer-up,bench,good",
+  "noshow-sub,missed,captain-top",
+  "transfer-up,followup-up,bench",
+  "average-up,transfer-hit",
+  "followup-up,club-low",
+  "noshow-sub,transfer-up,captain-gap",
+  "captain-vice,missed,bench",
+  "noshow-none,followup-up,transfer-up",
+  "chip-3xc,captain-gap,bench",
+]
+`;
