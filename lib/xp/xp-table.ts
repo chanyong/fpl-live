@@ -32,7 +32,7 @@ async function itemsTable(base: FplBase, now: number): Promise<{ table: XpTable 
     timer = setTimeout(() => resolve("timeout"), HISTORY_DEADLINE_MS);
   });
   try {
-    const request = getItemsHistory(base.bootstrap.events);
+    const request = getItemsHistory(base.bootstrap.events, now);
     // The request may stop waiting; a late failure must not surface as an unhandled rejection.
     request.catch(() => undefined);
     const history = await Promise.race([request, timeout]);

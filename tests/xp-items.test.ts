@@ -178,8 +178,42 @@ describe("record reads", () => {
     });
     await expect(getItemsHistory(checkedEvents(3))).rejects.toThrow("FPL down");
     live.mockClear().mockImplementation(async (gw: number) => stats(gw));
-    await getItemsHistory(checkedEvents(3));
+    await getItemsHistory(checkedEvents(3), Date.now() + 10 * 60_000);
     expect(live.mock.calls).toEqual([[2]]);
+  });
+});
+
+describe("repeated read failures", () => {
+  it("spaces the reads out 10, 20, 40 and then at most 60 minutes, and recovers", async () => {
+    let down = true;
+    live.mockImplementation(async (gw: number) => {
+      if (down) throw new Error("FPL down");
+      return stats(gw);
+    });
+    let now = NOW;
+    const attempt = async (minutesLater: number) => {
+      now += minutesLater * 60_000;
+      live.mockClear();
+      await getItemsHistory(events(2), now).catch(() => undefined);
+      return live.mock.calls.length;
+    };
+    expect(await attempt(0)).toBe(2);
+    for (const wait of [10, 20, 40, 60, 60]) {
+      expect(await attempt(wait - 1)).toBe(0);
+      expect(await attempt(1)).toBe(2);
+    }
+    down = false;
+    expect(await attempt(60)).toBe(2);
+    // Recovered: kept in memory, and a later failure starts at 10 minutes again.
+    down = true;
+    now += 60_000;
+    await expect(getItemsHistory(events(2), now)).resolves.toHaveLength(2);
+    live.mockClear();
+    await getItemsHistory(events(3), now).catch(() => undefined);
+    expect(live.mock.calls).toEqual([[3]]);
+    live.mockClear();
+    await getItemsHistory(events(3), now + 10 * 60_000).catch(() => undefined);
+    expect(live.mock.calls).toEqual([[3]]);
   });
 });
 
