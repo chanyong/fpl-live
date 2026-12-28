@@ -20,7 +20,7 @@ const CHIP_LABELS: Record<string, [string, string]> = {
   manager: ["어시스턴트 매니저", "Assistant Manager"]
 };
 
-/** Numbered step heading shared by the journal's four steps (result, players, matches, write). */
+/** Numbered step heading shared by the journal's four steps (result, players, matches, analysis). */
 export function StepHeading({ step, title, hint }: { step: number; title: string; hint?: string }) {
   return (
     <div className="flex items-start gap-2.5">

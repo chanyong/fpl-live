@@ -92,7 +92,7 @@ describe("JournalGwLink", () => {
       notes: [{ gw: 4, review: "good week", good: "", bad: "", plan: "", principles: "" }]
     });
     renderLink(3);
-    expect((await screen.findByRole("link", { name: /일지 쓰기/ })).getAttribute("href")).toBe("/journal?gw=3");
+    expect((await screen.findByRole("link", { name: /분석 보기/ })).getAttribute("href")).toBe("/journal?gw=3");
   });
 
   it("shows view for a written week", async () => {
@@ -102,7 +102,7 @@ describe("JournalGwLink", () => {
       notes: [{ gw: 4, review: "good week", good: "", bad: "", plan: "", principles: "" }]
     });
     renderLink(4);
-    expect((await screen.findByRole("link", { name: /일지 보기/ })).getAttribute("href")).toBe("/journal?gw=4");
+    expect((await screen.findByRole("link", { name: /분석·의견 보기/ })).getAttribute("href")).toBe("/journal?gw=4");
   });
 
   it("renders nothing for a member whose team is in another league", async () => {

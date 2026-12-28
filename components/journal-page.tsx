@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useCallback, useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
-import { JournalPitch, StepHeading } from "@/components/journal-pitch";
+import { SeasonLessons, WeekLessons } from "@/components/journal-lessons";
+import { JournalPitch } from "@/components/journal-pitch";
 import { LocaleToggle, useLocale } from "@/components/locale-provider";
 import { SiteHeader } from "@/components/site-header";
 import { TeamPicker, type ConfirmedTeam } from "@/components/team-picker";
@@ -11,6 +12,7 @@ import { TeamRow } from "@/components/team-row";
 import { CONTACT_EMAIL } from "@/lib/site";
 import type { WeeklySnapshot } from "@/lib/journal-snapshot";
 import { parseJournalGw } from "@/lib/journal/gw-link";
+import { analyzeSeason, analyzeWeek, type WeekAnalysis } from "@/lib/journal/lessons";
 import { applySavedLoginId, readSavedLoginId } from "@/lib/saved-login-id";
 import { passwordTooLong } from "@/lib/journal/password";
 import { consumeAuthHash } from "@/lib/journal/recovery";
@@ -26,35 +28,13 @@ type Entries = {
   notes: JournalNotes[];
 };
 
-type Field = { key: keyof Omit<JournalNotes, "gw">; ko: string; en: string; helpKo: string; helpEn: string; exKo: string; exEn: string };
-
-const FIELDS: Field[] = [
-  {
-    key: "review", ko: "이번 주 평가", en: "Weekly review",
-    helpKo: "점수와 순위가 어땠는지 한두 줄로 적어 두세요.", helpEn: "A line or two on how the week went.",
-    exKo: "예) 평균보다 16점 높았지만 벤치에 24점이 남았다.", exEn: "e.g. 16 above average, but 24 points stayed on the bench."
-  },
-  {
-    key: "good", ko: "잘한 점", en: "What went well",
-    helpKo: "다음에도 반복하고 싶은 결정을 적습니다.", helpEn: "Decisions worth repeating.",
-    exKo: "예) Rogers를 이적으로 데려와 9점을 얻었다.", exEn: "e.g. Bringing in Rogers paid off with 9 points."
-  },
-  {
-    key: "bad", ko: "잘못한 점", en: "What went wrong",
-    helpKo: "아쉬웠던 선택과 그 이유를 적습니다.", helpEn: "Choices you regret, and why.",
-    exKo: "예) 주장을 Haaland로 정했는데 무득점이었다.", exEn: "e.g. Captained Haaland and he blanked."
-  },
-  {
-    key: "plan", ko: "향후 계획", en: "Plan ahead",
-    helpKo: "다음 게임위크에 할 일(이적·칩·주장)을 적습니다.", helpEn: "What you will do next week (transfers, chips, captain).",
-    exKo: "예) 부상 선수를 정리하고 이적 1회만 쓴다.", exEn: "e.g. Replace the injured player, one transfer only."
-  },
-  {
-    key: "principles", ko: "선수 관리 원칙", en: "Player management principles",
-    helpKo: "시즌 내내 지킬 기준을 적습니다.", helpEn: "Rules you want to keep all season.",
-    exKo: "예) 이적 감점은 한 주 4점 이하로 제한한다.", exEn: "e.g. Keep transfer hits to 4 points a week."
-  }
-];
+/** Columns of the old handwritten journal. Kept read-only: the form no longer sends them (issue #109). */
+const OLD_FIELDS = [
+  { key: "good", ko: "잘한 점", en: "What went well" },
+  { key: "bad", ko: "잘못한 점", en: "What went wrong" },
+  { key: "plan", ko: "향후 계획", en: "Plan ahead" },
+  { key: "principles", ko: "선수 관리 원칙", en: "Player management principles" }
+] as const;
 
 const inputClass = "mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2 text-body";
 const buttonClass = "rounded-lg bg-[var(--accent)] px-4 py-2 text-body font-semibold text-white disabled:opacity-60";
@@ -117,8 +97,8 @@ export function JournalPage() {
       <h1 className="mt-6 text-3xl font-semibold leading-tight">{tr("주간 경기 리뷰 일지", "Weekly review journal")}</h1>
       <p className="mt-2 text-body text-[var(--muted)]">
         {tr(
-          "내 FPL 팀 번호로 가입하면 게임위크가 끝날 때마다 점수·순위·선발·경기 결과가 자동 저장됩니다. 일지는 본인만 볼 수 있습니다. FPL 비밀번호는 받지 않습니다.",
-          "Sign up with your FPL team ID and each finished gameweek's points, rank, squad and results are saved automatically. Only you can read your journal. We never ask for your FPL password."
+          "내 FPL 팀 번호로 가입하면 게임위크가 끝날 때마다 점수·순위·선발·경기 결과가 자동 저장되고, 그 기록으로 분석과 교훈을 보여 드립니다. 내 의견도 한 칸 적을 수 있습니다. 일지는 본인만 볼 수 있습니다. FPL 비밀번호는 받지 않습니다.",
+          "Sign up with your FPL team ID and each finished gameweek's points, rank, squad and results are saved automatically, with an analysis and lessons from that record and one box for your own note. Only you can read your journal. We never ask for your FPL password."
         )}
       </p>
 
@@ -521,6 +501,7 @@ function Journal({ entries, focusGw, onLogout, onReload }: { entries: Entries; f
   const { tr } = useLocale();
   const notesByGw = new Map(entries.notes.map((note) => [note.gw, note]));
   const focusSaved = focusGw !== null && entries.snapshots.some((item) => item.gw === focusGw);
+  const byGw = new Map(entries.snapshots.map((item) => [item.gw, item.snapshot]));
 
   useEffect(() => {
     if (!focusSaved) return;
@@ -560,10 +541,11 @@ function Journal({ entries, focusGw, onLogout, onReload }: { entries: Entries; f
       </div>
       <TeamRow teamId={entries.teamId} nextChangeAt={entries.nextTeamChangeAt ?? null} onChanged={onReload} />
       {provisional && !entries.snapshots.some((item) => item.gw === provisional.gw) && <ProvisionalCard week={provisional} />}
+      {entries.snapshots.length > 0 && <SeasonLessons season={analyzeSeason(entries.snapshots.map((item) => item.snapshot))} />}
       {focusGw !== null && !focusSaved && (
         <p role="status" className="mt-4 text-body">
           {tr(
-            `GW${focusGw} 일지는 게임위크가 끝나고 자동 저장된 뒤에 쓸 수 있습니다.`,
+            `GW${focusGw} 일지는 게임위크가 끝나고 자동 저장된 뒤에 열립니다.`,
             `The GW${focusGw} journal opens after the gameweek finishes and is saved automatically.`
           )}
         </p>
@@ -579,6 +561,7 @@ function Journal({ entries, focusGw, onLogout, onReload }: { entries: Entries; f
               key={gw}
               snapshot={snapshot}
               previous={entries.snapshots.find((item) => item.gw === gw - 1)?.snapshot ?? null}
+              analysis={analyzeWeek(snapshot, byGw)}
               notes={notesByGw.get(gw)}
               highlighted={gw === focusGw}
               defaultOpen={focusGw !== null && focusSaved ? gw === focusGw : index === 0}
@@ -617,8 +600,8 @@ function ProvisionalCard({ week }: { week: ProvisionalWeek }) {
       <p role="status" className="mt-2 text-body">
         {awaiting
           ? tr(
-              "경기는 모두 끝났고 FPL 공식 확정을 기다리는 중입니다. 잠정 집계 · FPL 공식 확정 후 일지가 저장되고 쓸 수 있습니다.",
-              "All matches are over; waiting for FPL to confirm the gameweek. Provisional tally · the journal is saved and opens for writing after FPL confirms."
+              "경기는 모두 끝났고 FPL 공식 확정을 기다리는 중입니다. 잠정 집계 · FPL 공식 확정 후 일지가 저장되고 분석이 열립니다.",
+              "All matches are over; waiting for FPL to confirm the gameweek. Provisional tally · the journal is saved and the analysis opens after FPL confirms."
             )
           : tr(
               `경기 진행 중입니다(${week.fixturesEnded}/${week.fixturesTotal}경기 종료). 잠정 집계 · FPL 공식 확정 후 일지가 저장됩니다.`,
@@ -644,34 +627,34 @@ function ProvisionalCard({ week }: { week: ProvisionalWeek }) {
 function WeekCard({
   snapshot,
   previous = null,
+  analysis,
   notes,
   highlighted = false,
   defaultOpen = true
 }: {
   snapshot: WeeklySnapshot;
   previous?: WeeklySnapshot | null;
+  analysis: WeekAnalysis;
   notes?: JournalNotes;
   highlighted?: boolean;
   defaultOpen?: boolean;
 }) {
   const { tr } = useLocale();
-  const [values, setValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries(FIELDS.map((field) => [field.key, notes?.[field.key] ?? ""]))
-  );
+  const [review, setReview] = useState(notes?.review ?? "");
   const [status, setStatus] = useState<"idle" | "dirty" | "saving" | "saved" | "error">("idle");
+  const old = OLD_FIELDS.filter((field) => (notes?.[field.key] ?? "").trim() !== "");
 
   async function save(event: FormEvent) {
     event.preventDefault();
     setStatus("saving");
+    // Only the opinion is sent, so the server leaves every other column as it is.
     const response = await fetch("/api/journal/notes", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ gw: snapshot.gw, ...values })
-    });
-    setStatus(response.ok ? "saved" : "error");
+      body: JSON.stringify({ gw: snapshot.gw, review })
+    }).catch(() => null);
+    setStatus(response?.ok ? "saved" : "error");
   }
-
-  const filled = FIELDS.filter((field) => values[field.key].trim() !== "").length;
 
   return (
     <li
@@ -685,46 +668,55 @@ function WeekCard({
           {tr("점", " pts")}
           {snapshot.transferCost > 0 ? ` (-${snapshot.transferCost})` : ""}
         </span>
-        <span className="text-meta font-normal text-[var(--muted)]">
-          {tr("일지", "Journal")} {filled}/{FIELDS.length}
-        </span>
+        {review.trim() !== "" && <span className="text-meta font-normal text-[var(--muted)]">{tr("내 의견 있음", "Has your note")}</span>}
       </h2>
       <details open={defaultOpen} className="mt-2">
-        <summary className="cursor-pointer rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-body font-semibold">
+        <summary className="min-h-11 cursor-pointer rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-body-lg font-semibold">
           {tr("선수·경기 결과 보기", "Squad and results")}
         </summary>
         <JournalPitch snapshot={snapshot} previous={previous} />
       </details>
-      <form onSubmit={save} className="mt-6 space-y-4 border-t border-[var(--border)] pt-5">
-        <StepHeading step={4} title={tr("이번 주 일지 쓰기", "Write this week's journal")} hint={tr("위 결과를 보면서 적으세요. 비워 둔 칸은 건너뛰어도 됩니다.", "Write with the results above in view. You may skip any box.")} />
-        {FIELDS.map((field) => (
-          <label key={field.key} className="block">
-            <span className="block text-body-lg font-semibold">{tr(field.ko, field.en)}</span>
-            <span className="block text-meta text-[var(--muted)]">{tr(field.helpKo, field.helpEn)}</span>
-            <textarea
-              rows={3}
-              maxLength={4000}
-              placeholder={tr(field.exKo, field.exEn)}
-              value={values[field.key]}
-              onChange={(event) => {
-                setValues({ ...values, [field.key]: event.target.value });
-                setStatus("dirty");
-              }}
-              className="mt-1.5 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] p-2.5 text-body-lg placeholder:text-[var(--muted)]/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
-            />
-          </label>
-        ))}
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" disabled={status === "saving"} className={buttonClass}>
+      <div className="mt-6 border-t border-[var(--border)] pt-5">
+        <WeekLessons analysis={analysis} benchPoints={snapshot.benchPoints} transferCost={snapshot.transferCost} chip={snapshot.chip} />
+      </div>
+      <form onSubmit={save} className="mt-5">
+        <label className="block">
+          <span className="block text-body-lg font-semibold">{tr("내 의견 (선택)", "Your note (optional)")}</span>
+          <textarea
+            rows={3}
+            maxLength={4000}
+            value={review}
+            onChange={(event) => {
+              setReview(event.target.value);
+              setStatus("dirty");
+            }}
+            className="mt-1.5 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] p-2.5 text-body-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+          />
+        </label>
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <button type="submit" disabled={status === "saving" || status === "idle"} className={`min-h-11 ${buttonClass}`}>
             {status === "saving" ? tr("저장 중…", "Saving…") : tr("저장", "Save")}
           </button>
-          <span role="status" className="text-body">
+          <span role="status" className="text-body-lg">
             {status === "dirty" && <span className="text-[var(--muted)]">{tr("저장하지 않은 변경이 있습니다", "Unsaved changes")}</span>}
             {status === "saved" && <span className="font-semibold text-[var(--accent)]">{tr("✓ 저장했습니다", "✓ Saved")}</span>}
             {status === "error" && <span className="font-semibold text-[var(--danger)]">{tr("저장하지 못했습니다. 다시 시도해 주세요", "Could not save. Please try again")}</span>}
           </span>
         </div>
       </form>
+      {old.length > 0 && (
+        <details className="mt-3">
+          <summary className="min-h-11 cursor-pointer py-2.5 text-body-lg font-semibold">{tr("예전에 적은 일지", "Earlier journal entry")}</summary>
+          <dl className="space-y-2">
+            {old.map((field) => (
+              <div key={field.key}>
+                <dt className="text-meta font-semibold text-[var(--muted)]">{tr(field.ko, field.en)}</dt>
+                <dd className="whitespace-pre-wrap break-words text-body-lg">{notes?.[field.key]}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      )}
     </li>
   );
 }

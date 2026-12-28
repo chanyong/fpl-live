@@ -37,7 +37,7 @@ function useJournalAccess() {
 }
 
 const linkClass =
-  "inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 text-caption font-semibold text-[var(--accent)] transition hover:border-[var(--accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]";
+  "inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 text-caption font-semibold text-[var(--accent)] transition hover:border-[var(--accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]";
 
 /** Link from a league-page gameweek to that week's journal entry (/journal?gw=N). */
 export function JournalGwLink({
@@ -59,13 +59,13 @@ export function JournalGwLink({
   if (link.kind === "pending") {
     return (
       <span className="shrink-0 text-caption text-[var(--muted)]">
-        {tr("일지는 GW 종료 후", "Journal after GW ends")}
+        {tr("분석은 GW 종료 후", "Analysis after GW ends")}
       </span>
     );
   }
 
   const label =
-    link.kind === "view" ? tr("일지 보기", "View journal") : tr("일지 쓰기", "Write journal");
+    link.kind === "view" ? tr("분석·의견 보기", "Analysis & note") : tr("분석 보기", "View analysis");
   return (
     <Link
       href={link.href}
