@@ -1,7 +1,11 @@
 /**
  * Expected points built item by item ("items1"): appearance, goals, assists, clean sheet, saves, bonus and so on are
- * estimated separately and added up. A port of the model that was tested on GW11~16 of 2026/27; every number below
- * was fixed before that test and none is fitted to it. Pure functions: no I/O, same input gives the same result.
+ * estimated separately and added up. A port of the model that was compared on GW11~16 of 2026/27.
+ *
+ * About the numbers below: they are starting values written by hand (by an AI), not fitted by any procedure, and
+ * unchanged since the first commit of the original, before the GW11~16 comparison. That commit was made after the
+ * GW1~16 data had been downloaded, so it cannot be shown that they were chosen without knowledge of those weeks.
+ * Pure functions: no I/O, same input gives the same result.
  */
 export const ITEMS_MODEL_VERSION = "items1";
 

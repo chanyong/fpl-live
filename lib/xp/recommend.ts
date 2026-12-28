@@ -4,7 +4,7 @@ import { getBase } from "@/lib/public-data";
 import type { EntrySquadPayload } from "@/lib/squad-types";
 import type { FplPosition } from "@/lib/types";
 import { buildChipExplanations, type ChipExplanation } from "@/lib/xp/chip-explain";
-import { buildCaptainCandidates, type CaptainCandidate } from "@/lib/xp/captain";
+import { buildCaptainCandidates, captainTau, type CaptainCandidate } from "@/lib/xp/captain";
 import { buildLineups, type LineupCandidate } from "@/lib/xp/lineup";
 import { ITEMS_MODEL_VERSION } from "@/lib/xp/items-model";
 import type { XpModelVersion, XpPlayer, XpTable } from "@/lib/xp/model";
@@ -189,7 +189,8 @@ export function buildEntryRecommend(squad: EntrySquadPayload, table: XpTable): E
             fixtures: player.nextFixtures.map((fixture) => ({ opponent: fixture.opponent, home: fixture.home })),
             selectedByPercent: table.players.get(id)?.selectedByPercent ?? 0
           };
-        })
+        }),
+        captainTau(table.modelVersion)
       )
     : [];
 

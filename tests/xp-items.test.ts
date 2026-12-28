@@ -11,7 +11,8 @@ import { assumptionText } from "@/lib/recommend-text";
 import { liveStatsSchema } from "@/lib/validators";
 import { getItemsHistory, resetItemsHistory } from "@/lib/xp/items-history";
 import { buildXpTable } from "@/lib/xp/model";
-import { assumptionsFor } from "@/lib/xp/recommend";
+import { buildCaptainCandidates, captainTau, captainWeights, CAPTAIN_TAU, CAPTAIN_TAU_ITEMS } from "@/lib/xp/captain";
+import { assumptionsFor, buildEntryRecommend } from "@/lib/xp/recommend";
 import { getXpTable, itemsModelEnabled, resetXpTableCache } from "@/lib/xp/xp-table";
 
 // Invented clubs and players; no FPL data.
@@ -280,6 +281,55 @@ describe("what the screen and the AI are told", () => {
     for (const prompt of [systemPromptFor("items1"), fullSystemPromptFor("items1")]) {
       expect(prompt).toContain(ITEMS_EXPLAINED);
       expect(prompt).not.toContain("from form, points per game");
+    }
+  });
+});
+
+// The captain weight's tau follows the model that built the table. 0.4 comes from the ratio of the spread of the
+// two models' predictions, picked after looking at the distributions; it is not fitted to real results.
+describe("captain weight", () => {
+  const squad = () => {
+    const names = ["GKP", "DEF", "MID", "FWD"] as const;
+    const picked = [100, 101, 202, 203, 204, 205, 206, 307, 308, 309, 310, 311, 112, 113, 114];
+    return {
+      entryId: 1,
+      gw: 2,
+      fetchedAt: NOW,
+      squad: picked.map((elementId, i) => ({
+        elementId,
+        webName: `p${elementId}`,
+        teamShortName: "T",
+        position: names[TYPES[elementId % 100] - 1],
+        status: "a",
+        isStarter: i < 11
+      }))
+    } as unknown as Parameters<typeof buildEntryRecommend>[0];
+  };
+  const weightsAt = async (tau: number) => {
+    const table = (await getXpTable(NOW))!;
+    const { captains } = buildEntryRecommend(squad(), table);
+    expect(captains).toHaveLength(5);
+    expect(captains.map((c) => c.weightPct)).toEqual(captainWeights(captains.map((c) => c.xp), tau));
+    return { table, captains };
+  };
+
+  it("uses 0.4 only when the item-based figures are really in use", async () => {
+    expect([captainTau("xp1"), captainTau("items1")]).toEqual([1.5, 0.4]);
+    expect([CAPTAIN_TAU, CAPTAIN_TAU_ITEMS]).toEqual([1.5, 0.4]);
+    expect((await weightsAt(0.4)).table.modelVersion).toBe("items1");
+  });
+
+  it("is exactly as before when the setting is off, and when items fell back to xp1", async () => {
+    for (const setting of ["", "items"]) {
+      resetXpTableCache();
+      resetItemsHistory();
+      vi.stubEnv("XP_MODEL", setting);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      live.mockRejectedValue(new Error("FPL down"));
+      const { table, captains } = await weightsAt(1.5);
+      expect(table.modelVersion).toBe("xp1");
+      // The same result as the call without a tau, which is what the site did before items1.
+      expect(captains).toEqual(buildCaptainCandidates(captains.map(({ rank: _rank, weightPct: _weight, ...input }) => input)));
     }
   });
 });

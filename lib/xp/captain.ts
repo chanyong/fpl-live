@@ -7,7 +7,19 @@
  * the chance of being the top scorer.
  */
 export const CAPTAIN_TAU = 1.5;
+/**
+ * tau for the item-based model (items1). Its expected points are packed much closer together than xp1's, so with
+ * 1.5 the five weights come out nearly equal. 0.4 is 1.5 times the ratio of the spread of the two models'
+ * predictions (standard deviation over the 100 highest, items1 / xp1 = 0.285). The rule was picked after looking
+ * at the distributions; it is not fitted to real results. Transfer thresholds are not rescaled.
+ */
+export const CAPTAIN_TAU_ITEMS = 0.4;
 export const CAPTAIN_CANDIDATES = 5;
+
+/** The tau of the model that built the table: items1 only when that model was really used, else xp1's. */
+export function captainTau(modelVersion: string) {
+  return modelVersion === "items1" ? CAPTAIN_TAU_ITEMS : CAPTAIN_TAU;
+}
 
 export type CaptainInput = {
   id: number;
@@ -52,10 +64,10 @@ export function captainWeights(xps: number[], tau = CAPTAIN_TAU) {
 }
 
 /** `starters` are the recommended XI (L1). Highest xP first; equal xP goes to the lower player ID. */
-export function buildCaptainCandidates(starters: CaptainInput[]): CaptainCandidate[] {
+export function buildCaptainCandidates(starters: CaptainInput[], tau = CAPTAIN_TAU): CaptainCandidate[] {
   const picked = [...starters]
     .sort((a, b) => Math.round(b.xp * 1e9) - Math.round(a.xp * 1e9) || a.id - b.id)
     .slice(0, CAPTAIN_CANDIDATES);
-  const weights = captainWeights(picked.map((player) => player.xp));
+  const weights = captainWeights(picked.map((player) => player.xp), tau);
   return picked.map((player, index) => ({ ...player, rank: index + 1, weightPct: weights[index] }));
 }
