@@ -40,3 +40,18 @@ describe("reads do not hide failures", () => {
     await expect(store.listSnapshots("u1", "tok")).rejects.toThrow();
   });
 });
+
+describe("market backfill write", () => {
+  it("patches only an existing row that still looks as read, and reports a row that is gone", async () => {
+    const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify([{ gw: 3 }]), { status: 200 }));
+    vi.stubGlobal("fetch", fetchImpl);
+    expect(await store.updateSnapshot("u1", 3, { a: 1 }, { totalPoints: 50, hotWeeks: null })).toBe(true);
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toContain("user_id=eq.u1&gw=eq.3&snapshot->market=is.null&snapshot->>totalPoints=eq.50");
+    expect(init!.method).toBe("PATCH");
+    expect(JSON.parse(init!.body as string)).toEqual({ snapshot: { a: 1 } });
+
+    vi.stubGlobal("fetch", reply(200, []));
+    expect(await store.updateSnapshot("u1", 3, {}, { totalPoints: null, hotWeeks: 1 })).toBe(false);
+  });
+});

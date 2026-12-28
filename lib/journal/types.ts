@@ -83,8 +83,13 @@ export interface JournalStore {
   savedGws(userId: string): Promise<number[]>;
   /** Server-side read of a member's saved snapshots (service key). Used only by the detail backfill. */
   /** Squad ids of each saved week; reads only those parts of the snapshot. Service role. */
-  squadsOf(userId: string): Promise<Array<{ gw: number; starters: number[] | null; bench: number[] | null }>>;
+  squadsOf(userId: string): Promise<Array<{ gw: number; starters: number[] | null; bench: number[] | null; chip?: string | null; scores?: Record<string, number> | null }>>;
   snapshotsOf(userId: string): Promise<Array<{ gw: number; snapshot: unknown }>>;
+  /**
+   * Market backfill only: updates an existing row and never creates one. The row must still look as it was read
+   * (same total points, same form weeks in `market` or no `market`); false means it was gone or had changed.
+   */
+  updateSnapshot(userId: string, gw: number, snapshot: unknown, expected: { totalPoints: number | null; hotWeeks: number | null }): Promise<boolean>;
   /** keepSavedAt: leave the row's saved_at as it was (backfill only; a normal save stamps the time). */
   saveSnapshot(userId: string, gw: number, snapshot: unknown, options?: { keepSavedAt?: boolean }): Promise<void>;
   listNotes(userId: string, accessToken: string): Promise<JournalNotes[]>;

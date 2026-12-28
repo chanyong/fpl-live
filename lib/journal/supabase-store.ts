@@ -154,9 +154,9 @@ export function createSupabaseStore(env: { url: string; anonKey: string; service
       return ((await response.json()) as Array<{ gw: number }>).map((row) => row.gw);
     },
     async squadsOf(userId) {
-      const response = await call(`/rest/v1/journal_snapshots?select=gw,starters:snapshot->starters,bench:snapshot->bench&user_id=eq.${encodeURIComponent(userId)}`, { key: env.serviceKey });
+      const response = await call(`/rest/v1/journal_snapshots?select=gw,starters:snapshot->starters,bench:snapshot->bench,chip:snapshot->>chip,scores:snapshot->market->scores&user_id=eq.${encodeURIComponent(userId)}`, { key: env.serviceKey });
       if (!response.ok) throw new Error(`squads read failed (${response.status})`);
-      return (await response.json()) as Array<{ gw: number; starters: number[] | null; bench: number[] | null }>;
+      return (await response.json()) as Array<{ gw: number; starters: number[] | null; bench: number[] | null; chip: string | null; scores: Record<string, number> | null }>;
     },
     async snapshotsOf(userId) {
       const response = await call(`/rest/v1/journal_snapshots?select=gw,snapshot&user_id=eq.${encodeURIComponent(userId)}&order=gw.asc`, { key: env.serviceKey });
@@ -172,6 +172,24 @@ export function createSupabaseStore(env: { url: string; anonKey: string; service
         body: options?.keepSavedAt ? { user_id: userId, gw, snapshot } : { user_id: userId, gw, snapshot, saved_at: new Date().toISOString() }
       });
       if (!response.ok) throw new Error(`snapshot save failed (${response.status})`);
+    },
+    async updateSnapshot(userId, gw, snapshot, expected) {
+      const filters = [
+        `user_id=eq.${encodeURIComponent(userId)}`,
+        `gw=eq.${Number(gw)}`,
+        expected.hotWeeks === null ? "snapshot->market=is.null" : `snapshot->market->>hotWeeks=eq.${Number(expected.hotWeeks)}`,
+        ...(expected.totalPoints === null ? [] : [`snapshot->>totalPoints=eq.${Number(expected.totalPoints)}`]),
+        "select=gw"
+      ];
+      // PATCH sends only `snapshot`, so saved_at stays, and a row deleted since the read is not brought back.
+      const response = await call(`/rest/v1/journal_snapshots?${filters.join("&")}`, {
+        method: "PATCH",
+        key: env.serviceKey,
+        prefer: "return=representation",
+        body: { snapshot }
+      });
+      if (!response.ok) throw new Error(`snapshot update failed (${response.status})`);
+      return ((await response.json()) as unknown[]).length > 0;
     },
     async listNotes(userId, accessToken) {
       const response = await call(`/rest/v1/journal_notes?select=gw,review,good,bad,plan,principles&user_id=eq.${encodeURIComponent(userId)}`, { key: env.anonKey, token: accessToken });

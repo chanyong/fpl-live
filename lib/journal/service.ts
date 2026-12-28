@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { buildWeeklySnapshot, getDueSnapshotGws, hasSnapshotDetail, mergeDetailIntoSnapshot, type SnapshotDetail, type SnapshotEvent, type WeeklySnapshot } from "@/lib/journal-snapshot";
+import { buildMarket, HOT_WEEKS, scoresOf, soldSince } from "@/lib/journal/market";
 import { journalReturnUrl } from "@/lib/journal/recovery";
 import { isAllowedEntry } from "@/lib/ai/allowed-entry";
 import { TEAM_CHANGE_COOLDOWN_DAYS, type JournalStore } from "@/lib/journal/types";
@@ -87,7 +88,7 @@ export async function runSnapshotJob(store: JournalStore, fpl: FplSource): Promi
       if (due.length === 0) continue;
       const history = await fpl.history(profile.teamId);
       // Our own saved weeks (no FPL call), read once and only when there is a week to build. null: no `watch` this run.
-      let squads: Map<number, number[]> | null | undefined = fpl.catalog && fpl.live ? undefined : null;
+      let squads: Map<number, SavedSquad> | null | undefined = fpl.catalog && fpl.live ? undefined : null;
       for (const gw of due) {
         try {
           // No history row (team joined mid-season or blank week): nothing to save, no picks call, not a failure.
@@ -96,17 +97,24 @@ export async function runSnapshotJob(store: JournalStore, fpl: FplSource): Promi
           const { picks, autoSubs } = await fpl.picks(profile.teamId, gw);
           const detail = await loadDetail(gw, autoSubs);
           const recent = squads;
+          // Scores of earlier weeks come from what is already saved (or was just built), never from another call.
+          const prior = Array.from({ length: HOT_WEEKS }, (_, back) => recent?.get(gw - back - 1)?.scores).flatMap((scores) => (scores ? [scores] : []));
           const snapshot: WeeklySnapshot | null = buildWeeklySnapshot({
             gw,
             history,
             picks,
             fixtures,
             detail,
-            watchIds: recent ? [1, 2, 3].flatMap((back) => recent.get(gw - back) ?? []) : undefined
+            watchIds: recent ? [1, 2, 3].flatMap((back) => recent.get(gw - back)?.ids ?? []) : undefined,
+            market: {
+              prior,
+              current: events.some((event) => event.id === gw && event.is_current === true),
+              soldIds: soldSince(gw, picks.map((pick) => pick.element), (week) => recent?.get(week))
+            }
           });
           if (!snapshot) continue;
           await store.saveSnapshot(profile.userId, gw, snapshot);
-          squads?.set(gw, [...snapshot.starters, ...snapshot.bench]);
+          squads?.set(gw, { ids: [...snapshot.starters, ...snapshot.bench], chip: snapshot.chip, scores: snapshot.market?.scores ?? null });
           result.saved += 1;
         } catch (error) {
           result.failed += 1;
@@ -121,11 +129,13 @@ export async function runSnapshotJob(store: JournalStore, fpl: FplSource): Promi
   return result;
 }
 
-/** GW -> squad ids of the member's saved weeks, or null when the read failed. */
+type SavedSquad = { ids: number[]; chip: string | null; scores: Record<string, number> | null };
+
+/** GW -> squad ids and week scores of the member's saved weeks, or null when the read failed. */
 async function savedSquads(store: JournalStore, profile: { userId: string; teamId: number }) {
   try {
     const rows = await store.squadsOf(profile.userId);
-    return new Map(rows.map((row) => [row.gw, [...(row.starters ?? []), ...(row.bench ?? [])]]));
+    return new Map<number, SavedSquad>(rows.map((row) => [row.gw, { ids: [...(row.starters ?? []), ...(row.bench ?? [])], chip: row.chip ?? null, scores: row.scores ?? null }]));
   } catch (error) {
     logFailure(profile.teamId, null, error);
     return null;
@@ -197,6 +207,104 @@ export async function runSnapshotBackfill(store: JournalStore, fpl: FplSource, o
       const old = typeof item.old === "object" && item.old !== null ? item.old : {};
       await store.saveSnapshot(item.userId, item.gw, mergeDetailIntoSnapshot(old as Record<string, unknown>, fresh), { keepSavedAt: true });
       result.written += 1;
+    } catch (error) {
+      result.failed += 1;
+      logFailure(item.teamId, item.gw, error);
+    }
+  }
+  return result;
+}
+
+export type MarketBackfillResult = {
+  dryRun: boolean;
+  users: number;
+  /** Member-weeks without `market`, or with form from fewer earlier weeks than there are. */
+  targets: number;
+  byGw: Record<string, number>;
+  /** event/{gw}/live calls a write of this plan makes: once per gameweek, whatever the number of members. */
+  liveCalls: number;
+  written: number;
+  /** Rows deleted or changed between the read and the write; left as they are. */
+  skipped: number;
+  failed: number;
+};
+
+/**
+ * Adds `market` (issue #111) to saved weeks that lack it. Dry run is the default and reads only our own store.
+ * A write calls bootstrap-static once and event/{gw}/live once per gameweek of that request, never picks or history,
+ * changes that one key and nothing else, keeps saved_at and never creates a row. A week the job saved without all the
+ * earlier weeks' form is rebuilt (its bank is kept, prices become today's). Complete rows are left alone, so running
+ * it again changes nothing; removing the key restores the original.
+ */
+export async function runMarketBackfill(store: JournalStore, fpl: FplSource, options: BackfillOptions = {}): Promise<MarketBackfillResult> {
+  const write = options.write === true;
+  const only = options.gws ? new Set(options.gws) : null;
+  const profiles = await store.listProfiles();
+  const result: MarketBackfillResult = { dryRun: !write, users: profiles.length, targets: 0, byGw: {}, liveCalls: 0, written: 0, skipped: 0, failed: 0 };
+  const plan: Array<{ userId: string; teamId: number; gw: number; old: Record<string, unknown> }> = [];
+  /** Every saved week's squad, to tell who was sold in a target week. */
+  const squads = new Map<string, Map<number, { ids: number[]; chip: string | null }>>();
+  const idsOf = (snapshot: Record<string, unknown>) => [snapshot.starters, snapshot.bench].flatMap((list) => (Array.isArray(list) ? (list as number[]) : []));
+
+  for (const profile of profiles) {
+    try {
+      const weeks = new Map<number, { ids: number[]; chip: string | null }>();
+      squads.set(profile.userId, weeks);
+      for (const row of await store.snapshotsOf(profile.userId)) {
+        const old = row.snapshot;
+        if (typeof old === "object" && old !== null) {
+          const saved = old as Record<string, unknown>;
+          weeks.set(row.gw, { ids: idsOf(saved), chip: typeof saved.chip === "string" ? saved.chip : null });
+        }
+        if (typeof old !== "object" || old === null || (only && !only.has(row.gw))) continue;
+        const market = (old as WeeklySnapshot).market;
+        if (market && !(market.hotWeeks < Math.min(HOT_WEEKS, row.gw - 1))) continue;
+        plan.push({ userId: profile.userId, teamId: profile.teamId, gw: row.gw, old: old as Record<string, unknown> });
+      }
+    } catch (error) {
+      result.failed += 1;
+      logFailure(profile.teamId, null, error);
+    }
+  }
+  plan.sort((a, b) => a.gw - b.gw);
+  result.targets = plan.length;
+  for (const item of plan) result.byGw[String(item.gw)] = (result.byGw[String(item.gw)] ?? 0) + 1;
+
+  const batch = plan.slice(0, options.limit ?? Infinity);
+  const weeksBefore = (gw: number) => Array.from({ length: HOT_WEEKS }, (_, back) => gw - back - 1).filter((week) => week >= 1);
+  result.liveCalls = new Set(batch.flatMap((item) => [item.gw, ...weeksBefore(item.gw)])).size;
+  if (!write || batch.length === 0) return result;
+  if (!fpl.catalog || !fpl.live) throw new Error("backfill needs catalog and live data");
+
+  const [events, catalog] = await Promise.all([fpl.events(), fpl.catalog()]);
+  const live = new Map<number, Promise<SnapshotDetail["live"]>>();
+  const liveOf = (gw: number) => {
+    if (!live.has(gw)) live.set(gw, fpl.live!(gw));
+    return live.get(gw)!;
+  };
+
+  for (const item of batch) {
+    try {
+      const ledger = await liveOf(item.gw);
+      const prior: Array<Record<string, number>> = [];
+      for (const week of weeksBefore(item.gw)) prior.push(scoresOf(await liveOf(week)));
+      const ids = idsOf(item.old);
+      const before = (item.old as WeeklySnapshot).market;
+      const market = buildMarket({
+        squadIds: ids,
+        players: catalog.players,
+        teams: catalog.teams,
+        live: ledger,
+        prior,
+        current: events.some((event) => event.id === item.gw && event.is_current === true),
+        bank: before?.bank,
+        soldIds: soldSince(item.gw, ids, (week) => squads.get(item.userId)?.get(week))
+      });
+      if (!market) throw new Error("catalog has no prices");
+      const totalPoints = typeof item.old.totalPoints === "number" ? item.old.totalPoints : null;
+      const updated = await store.updateSnapshot(item.userId, item.gw, { ...item.old, market }, { totalPoints, hotWeeks: before?.hotWeeks ?? null });
+      if (updated) result.written += 1;
+      else result.skipped += 1;
     } catch (error) {
       result.failed += 1;
       logFailure(item.teamId, item.gw, error);
