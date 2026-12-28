@@ -4,7 +4,7 @@ import { buildMarket, type SnapshotMarket } from "@/lib/journal/market";
 import { runMarketBackfill, runSnapshotJob, type FplSource } from "@/lib/journal/service";
 import type { JournalStore } from "@/lib/journal/types";
 import type { SnapshotPlayer, WeeklySnapshot } from "@/lib/journal-snapshot";
-import { client, compare, insideRepository, undo } from "@/scripts/journal-market.mjs";
+import { client, compare, insideRepository, main, restore, undo } from "@/scripts/journal-market.mjs";
 
 /** Made-up players. 1-15 are the squad; 20+ are outside it. Type by id: GK 1,12; DEF 2-5,13; MID 6-9,14; FWD 10,11,15. */
 const TYPES = [1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 1, 2, 3, 4];
@@ -138,6 +138,18 @@ describe("transfer results", () => {
   });
 });
 
+describe("auto substitutions", () => {
+  it("counts the starter FPL moved to the bench as absent and credits only his replacement", () => {
+    // Fake2 did not play: he now sits in slot 13 and Fake13 holds his place.
+    const ids = IDS.map((id) => (id === 2 ? 13 : id === 13 ? 2 : id));
+    const current = week(1, { ids, scores: { 13: 7, 2: 0 }, absent: [2], autoSubs: [{ in: 13, out: 2 }], average: undefined });
+    const players = current.players!.map((player, index) => ({ ...player, type: TYPES[index] }));
+    const line = analyzeWeek({ ...current, players }, map([{ ...current, players }])).lessons.find((item) => item.ko.includes("미출전"))!;
+    expect(line.ko).toContain("선발 Fake2 미출전");
+    expect(line.ko).toContain("자동 교체 Fake13 덕분에 7점");
+  });
+});
+
 describe("varied lessons", () => {
   const weeks = Array.from({ length: 8 }, (_, index) => week(index + 1, { benchPoints: 14, scores: { 20: 12, 13: 11, 8: 14, 21: index % 2 ? 13 : 1 }, absent: index % 3 === 0 ? [2] : [] }));
   const byGw = map(weeks);
@@ -180,13 +192,17 @@ describe("varied lessons", () => {
 
 const OLD: Record<string, unknown> = { gw: 3, points: 50, custom: { keep: true }, starters: IDS.slice(0, 11), bench: IDS.slice(11), players: [], fixtures: [{ id: 1 }] };
 function backfillFixture(rows: Record<string, Array<{ gw: number; snapshot: Record<string, unknown> }>>) {
-  const saves = vi.fn(async (user: string, gw: number, snapshot: unknown, _options?: { keepSavedAt?: boolean }) => {
+  const saves = vi.fn(async (user: string, gw: number, snapshot: unknown, _expected?: unknown) => {
     rows[user].find((row) => row.gw === gw)!.snapshot = snapshot as Record<string, unknown>;
   });
   const store = {
     listProfiles: async () => Object.keys(rows).map((userId, index) => ({ userId, teamId: 100 + index })),
     snapshotsOf: async (userId: string) => structuredClone(rows[userId]),
-    saveSnapshot: saves
+    updateSnapshot: async (userId: string, gw: number, snapshot: unknown, expected: unknown) => {
+      if (!rows[userId].some((row) => row.gw === gw)) return false;
+      await saves(userId, gw, snapshot, expected);
+      return true;
+    }
   } as unknown as JournalStore;
   const fpl = {
     events: vi.fn(async () => [1, 2, 3, 4, 5, 6].map((id) => ({ id, finished: true, is_current: id === 6 }))),
@@ -219,7 +235,7 @@ describe("market backfill", () => {
     expect(spies.live.mock.calls.map(([gw]) => gw).sort()).toEqual([1, 2, 3, 4, 5, 6]);
     expect(spies.history).not.toHaveBeenCalled();
     expect(spies.picks).not.toHaveBeenCalled();
-    for (const call of saves.mock.calls) expect(call[3]).toEqual({ keepSavedAt: true });
+    for (const call of saves.mock.calls) expect(call[3]).toEqual({ totalPoints: null, hotWeeks: null });
     const { market, ...rest } = data.a[0].snapshot;
     expect(rest).toEqual(OLD);
     expect(market).toMatchObject({ v: 1, priceAt: "later", hotWeeks: 2 });
@@ -228,6 +244,26 @@ describe("market backfill", () => {
     const before = structuredClone(data);
     expect(await runMarketBackfill(store, fpl, { write: true })).toMatchObject({ targets: 0, written: 0 });
     expect(data).toEqual(before);
+  });
+
+  it("does not bring back a row removed after the read", async () => {
+    const data = rows();
+    const { store, fpl, spies } = backfillFixture(data);
+    spies.catalog.mockImplementation(async () => {
+      data.b.length = 0;
+      return { players: CATALOG, teams: TEAMS };
+    });
+    expect(await runMarketBackfill(store, fpl, { write: true })).toMatchObject({ written: 2, skipped: 1, failed: 0 });
+    expect(data.b).toEqual([]);
+  });
+
+  it("rebuilds a week the job saved without the earlier weeks' form, keeping its bank", async () => {
+    const stale = { v: 1, scores: {}, priceAt: "deadline", squad: {}, squadPrior: {}, top: [], hot: [], hotWeeks: 0, bank: 9 };
+    const data = { a: [{ gw: 3, snapshot: { ...OLD, market: stale } as Record<string, unknown> }, { gw: 1, snapshot: { ...OLD, gw: 1, market: stale } as Record<string, unknown> }] };
+    const { store, fpl } = backfillFixture(data);
+    expect(await runMarketBackfill(store, fpl, { write: true })).toMatchObject({ targets: 1, written: 1 });
+    expect(data.a[0].snapshot.market).toMatchObject({ hotWeeks: 2, bank: 9 });
+    expect(data.a[1].snapshot.market).toEqual(stale);
   });
 
   it("gives the same value when written in stages", async () => {
@@ -296,6 +332,30 @@ describe("backup, verify and undo script", () => {
     await undo(db, true);
     expect(rows[0].snapshot).toEqual({ gw: 1, points: 2 });
     expect(compare(table, await db.rows())).toMatchObject({ changed: 0, missing: 0, withMarket: 0 });
+  });
+
+  it("restores changed values but not rows saved again since the backup", async () => {
+    const { rows, db } = fake();
+    rows[0].snapshot = { gw: 1, points: 99 };
+    rows[1].snapshot = { gw: 2, points: 99 };
+    rows[1].saved_at = "later";
+    expect(await restore(db, table, false)).toMatchObject({ targets: 1, restored: 0 });
+    await restore(db, table, true);
+    expect(rows[0].snapshot).toEqual(table[0].snapshot);
+    expect(rows[1].snapshot).toEqual({ gw: 2, points: 99 });
+  });
+
+  it("never prints a broken key or an underlying error", async () => {
+    const lines: string[] = [];
+    const fetchImpl = vi.fn(async () => {
+      throw new TypeError("Headers.append: fake-secret is an invalid header value");
+    });
+    const io = { fetchImpl, out: (line: string) => lines.push(line), err: (line: string) => lines.push(line) };
+    expect(await main(["undo"], { SUPABASE_URL: "http://fake", SUPABASE_SERVICE_ROLE_KEY: "fake-sec\nret" }, io)).toBe(1);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(await main(["undo"], { SUPABASE_URL: "http://fake", SUPABASE_SERVICE_ROLE_KEY: "fake-secret" }, io)).toBe(1);
+    expect(lines.join(" ")).not.toMatch(/fake-sec|Headers/);
+    expect(lines[0]).toContain("one line");
   });
 
   it("reports a changed value and refuses a backup path inside the public repository", () => {

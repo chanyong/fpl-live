@@ -240,8 +240,8 @@ function candidatesFor(snapshot: WeeklySnapshot, byGw: Squads, facts: Facts): Ca
       add(
         "followup",
         52,
-        `GW${earlier.gw}에 들인 ${ins.ko}: ${FOLLOW_WEEKS}주 누적 손익 ${signed(past.later.net)}점(내보낸 선수와 비교). ${past.later.net >= 0 ? "그때의 선택 기준을 다음 이적에도 써 보세요." : "다음 이적은 한 주 점수보다 앞 일정을 보고 정해 보세요."}`,
-        `GW${earlier.gw} signings ${ins.en}: ${signed(past.later.net)} over ${FOLLOW_WEEKS} weeks against the players sold. ${past.later.net >= 0 ? "Use the same yardstick next time." : "Next time weigh the coming fixtures over one week's score."}`
+        `GW${earlier.gw}에 들인 ${ins.ko}: ${FOLLOW_WEEKS}주 누적 손익 ${signed(past.later.net)}점(내보낸 선수와 비교). ${past.later.net > 0 ? "그때의 선택 기준을 다음 이적에도 써 보세요." : past.later.net === 0 ? "세 주 점수는 양쪽이 같았습니다." : "세 주 동안은 내보낸 선수 쪽 점수가 더 높았습니다."}`,
+        `GW${earlier.gw} signings ${ins.en}: ${signed(past.later.net)} over ${FOLLOW_WEEKS} weeks against the players sold. ${past.later.net > 0 ? "Use the same yardstick next time." : past.later.net === 0 ? "Both sides scored the same over the three weeks." : "The players sold scored more over those three weeks."}`
       );
     }
   }
@@ -281,10 +281,12 @@ function candidatesFor(snapshot: WeeklySnapshot, byGw: Squads, facts: Facts): Ca
     add("captain", 46, `주장 ${captain.name}의 ${captain.points}점이 팀 안 최고였습니다. 고른 기준을 적어 두면 다음에도 쓸 수 있습니다.`, `Captain ${captain.name} topped your squad with ${captain.points}. Note why you picked him so you can reuse it.`);
   }
 
-  const absent = starters.filter((player) => player.minutes === 0 && !(captain?.vice && player.isCaptain));
+  // A finished week's picks have already moved a subbed-out starter to the bench slots.
+  const subbedOut = new Set((snapshot.autoSubs ?? []).map((sub) => sub.out));
+  const absent = squad.filter((player) => (subbedOut.has(player.id) || (player.slot <= 11 && player.minutes === 0)) && !(captain?.vice && player.isCaptain));
   if (absent.length > 0 && snapshot.autoSubs) {
     const names = listed(absent.map((player) => player.name));
-    const came = snapshot.autoSubs.flatMap((sub) => squad.filter((player) => player.id === sub.in));
+    const came = snapshot.autoSubs.filter((sub) => absent.some((player) => player.id === sub.out)).flatMap((sub) => squad.filter((player) => player.id === sub.in));
     add(
       "noshow",
       62 + 5 * absent.length,

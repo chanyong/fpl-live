@@ -25,6 +25,7 @@ function fakeStore(overrides: Partial<JournalStore> = {}) {
     savedGws: vi.fn(async (id: string) => [...(snapshots.get(id) ?? [])]),
     snapshotsOf: vi.fn(async () => []),
     squadsOf: vi.fn(async () => []),
+    updateSnapshot: vi.fn(async () => true),
     saveSnapshot: vi.fn(async (id: string, gw: number) => {
       snapshots.set(id, (snapshots.get(id) ?? new Set()).add(gw));
     }),

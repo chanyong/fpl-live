@@ -261,13 +261,16 @@ npm run build
 
 ## 2026-12-28 이번 주 교훈 확장 · 이적 결과 · 놓친 고득점 선수 (#111)
 - 스냅샷에 키 `market` 하나를 더한다(`lib/journal/market.ts`): 그 주 0점이 아닌 선수 점수, 내 15명 가격·직전 점수, 포지션별 이번 주 상위 6·직전 4주 상위 6, (정기 저장분만) 남은 예산. 시험 자료 800명 기준 8KB 미만. 정기 작업의 FPL 호출 수·주기·캐시는 그대로(직전 점수는 저장해 둔 앞 주 `market.scores` 에서 읽는다).
-- 가격: 저장 시점이 그 게임위크 중이면 `now_cost - cost_change_event`(마감 때 가격 추정), 아니면 지금 가격. 화면에 어느 쪽인지 적는다. 지난 주차 채우기에서는 남은 예산이 없어 0으로 본다.
+- 가격: 저장 시점이 그 게임위크 중이면 `now_cost - cost_change_event`(마감 때 가격 추정), 아니면 지금 가격. 화면에 어느 쪽인지 적는다. 지난 주차 채우기에서는 가격이 채운 날 값이고, 남은 예산이 기록에 없으면 0으로 본다.
 - 교훈 고르기(`lib/journal/lessons.ts`): 그 주에 해당하는 종류를 크기순으로 2~4개, 지난주에 낸 종류는 뺀다(부주장·칩처럼 아주 큰 일은 예외). DB에 저장하지 않고 화면에서 계산한다.
 
 ### 지난 주차 채우기 (운영 DB 쓰기, L2 승인 뒤. 순서대로)
-1. 병합·배포 뒤 실행한다. `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` 를 환경변수로 두고(값 출력 금지) 백업: `node scripts/journal-market.mjs backup <저장소 밖 경로>.json`. 회원 기록이 든 파일이라 저장소(공개) 안에는 쓰지 않는다.
-2. 시험 실행(쓰지 않음, FPL 호출 0): `curl -X POST -H "x-cron-secret: $JOURNAL_CRON_SECRET" "<사이트>/api/journal/snapshot?mode=market"` → `targets`(쓸 행 수 = `market` 없는 회원-주 수), `liveCalls`(게임위크 수).
-3. 쓰기: 같은 주소에 `&write=1`. 처음에는 `&limit=1` 로 한 행만 쓰고 화면을 확인한다(`&gws=1,2` 도 가능). FPL 호출은 bootstrap-static 1번(경기 일정 0번) + `event/{gw}/live` 게임위크당 1번. picks·history 는 부르지 않는다. 다시 실행해도 이미 있는 행은 건드리지 않는다.
+0. 병합은 정기 작업(`journal-snapshot`, 짝수 시 UTC 7분) 직후에 한다. 다음 회차 전에 배포와 확인을 끝낼 수 있다.
+1. 병합·배포 뒤 실행한다. `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` 를 환경변수로 두고(값 출력 금지) 백업: `node scripts/journal-market.mjs backup <저장소 밖 경로>.json`. 회원 기록이 든 파일이라 저장소(공개) 안은 물론 다른 체크아웃·작업 폴더·Dropbox 에도 두지 않는다(스크립트는 이 저장소 안만 막는다). 키는 한 줄 ASCII 여야 하고, 실패 때 상세 내용은 출력하지 않는다.
+2. 시험 실행(쓰지 않음, FPL 호출 0): `curl -X POST -H "x-cron-secret: $JOURNAL_CRON_SECRET" "<사이트>/api/journal/snapshot?mode=market"` → `targets`(쓸 행 수 = `market` 이 없거나, 정기 작업이 앞 주 자료 없이 저장해 직전 주 수가 모자란 회원-주), `liveCalls`(이 요청이 받을 게임위크 수).
+3. 쓰기: 같은 주소에 `&write=1`. 처음에는 `&limit=1` 로 한 행만 쓰고 화면을 확인한다(`&gws=1,2` 도 가능). FPL 호출은 bootstrap-static 1번(경기 일정 0번) + `event/{gw}/live` 는 한 요청 안에서 게임위크당 1번이며 요청마다 다시 받는다(`limit=1` 도 최대 5번). picks·history 는 부르지 않는다. 있는 행만 고치고, 그 사이 지워지거나 바뀐 행은 `skipped` 로 센다. 다시 실행해도 다 채워진 행은 건드리지 않는다. 다시 만드는 행은 남은 예산은 두고 가격은 그날 값이 된다.
 4. 확인: `node scripts/journal-market.mjs verify <백업>.json` → `changed: 0`, `missing: 0` 이어야 한다(`market` 밖의 값과 `saved_at` 대조). 백업 뒤 정기 작업이 새 주를 저장했으면 `now` 만 늘어난다.
+   - `changed` 또는 `missing` 이 0보다 크면 쓰기를 멈추고 다시 실행하지 않는다. `missing` 은 백업 뒤 팀을 바꾼 회원의 행일 수 있으니(팀 변경은 저장분을 지운다) 되살리지 말고 그 여부부터 확인한다.
+   - `changed` 는 `node scripts/journal-market.mjs restore <백업>.json`(대상 수만) → `... restore <백업>.json --write` 로 백업의 `snapshot` 을 되돌린다. `saved_at` 이 백업과 다른 행(그 뒤 다시 저장됨)은 건드리지 않는다. 그다음 `verify` 를 다시 돌린다.
 5. 되돌리기: `node scripts/journal-market.mjs undo` (대상 수만) → `undo --write`. SQL 로는 `update journal_snapshots set snapshot = snapshot - 'market' where snapshot ? 'market';`. 정기 작업이 새로 저장한 주의 `market` 도 함께 지워진다. 코드를 되돌리지 않으면 그 뒤 저장분에는 다시 생긴다. `journal_notes` 는 어느 단계에서도 건드리지 않는다.
 - #27 상세(`players`)가 없는 옛 행이 남아 있으면 `mode=backfill` 을 먼저 끝낸다(`players` 가 없는 행은 놓친 선수를 계산하지 못한다).

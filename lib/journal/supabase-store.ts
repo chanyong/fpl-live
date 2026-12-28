@@ -173,6 +173,24 @@ export function createSupabaseStore(env: { url: string; anonKey: string; service
       });
       if (!response.ok) throw new Error(`snapshot save failed (${response.status})`);
     },
+    async updateSnapshot(userId, gw, snapshot, expected) {
+      const filters = [
+        `user_id=eq.${encodeURIComponent(userId)}`,
+        `gw=eq.${Number(gw)}`,
+        expected.hotWeeks === null ? "snapshot->market=is.null" : `snapshot->market->>hotWeeks=eq.${Number(expected.hotWeeks)}`,
+        ...(expected.totalPoints === null ? [] : [`snapshot->>totalPoints=eq.${Number(expected.totalPoints)}`]),
+        "select=gw"
+      ];
+      // PATCH sends only `snapshot`, so saved_at stays, and a row deleted since the read is not brought back.
+      const response = await call(`/rest/v1/journal_snapshots?${filters.join("&")}`, {
+        method: "PATCH",
+        key: env.serviceKey,
+        prefer: "return=representation",
+        body: { snapshot }
+      });
+      if (!response.ok) throw new Error(`snapshot update failed (${response.status})`);
+      return ((await response.json()) as unknown[]).length > 0;
+    },
     async listNotes(userId, accessToken) {
       const response = await call(`/rest/v1/journal_notes?select=gw,review,good,bad,plan,principles&user_id=eq.${encodeURIComponent(userId)}`, { key: env.anonKey, token: accessToken });
       if (!response.ok) throw new Error(`notes read failed (${response.status})`);

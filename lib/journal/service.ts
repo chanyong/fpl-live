@@ -214,33 +214,38 @@ export async function runSnapshotBackfill(store: JournalStore, fpl: FplSource, o
 export type MarketBackfillResult = {
   dryRun: boolean;
   users: number;
-  /** Member-weeks without `market`. */
+  /** Member-weeks without `market`, or with form from fewer earlier weeks than there are. */
   targets: number;
   byGw: Record<string, number>;
   /** event/{gw}/live calls a write of this plan makes: once per gameweek, whatever the number of members. */
   liveCalls: number;
   written: number;
+  /** Rows deleted or changed between the read and the write; left as they are. */
+  skipped: number;
   failed: number;
 };
 
 /**
  * Adds `market` (issue #111) to saved weeks that lack it. Dry run is the default and reads only our own store.
- * A write calls bootstrap-static once and event/{gw}/live once per gameweek, never picks or history, appends that one
- * key and nothing else, and keeps saved_at. Rows that already have `market` are left alone, so running it again
- * changes nothing; removing the key restores the original.
+ * A write calls bootstrap-static once and event/{gw}/live once per gameweek of that request, never picks or history,
+ * changes that one key and nothing else, keeps saved_at and never creates a row. A week the job saved without all the
+ * earlier weeks' form is rebuilt (its bank is kept, prices become today's). Complete rows are left alone, so running
+ * it again changes nothing; removing the key restores the original.
  */
 export async function runMarketBackfill(store: JournalStore, fpl: FplSource, options: BackfillOptions = {}): Promise<MarketBackfillResult> {
   const write = options.write === true;
   const only = options.gws ? new Set(options.gws) : null;
   const profiles = await store.listProfiles();
-  const result: MarketBackfillResult = { dryRun: !write, users: profiles.length, targets: 0, byGw: {}, liveCalls: 0, written: 0, failed: 0 };
+  const result: MarketBackfillResult = { dryRun: !write, users: profiles.length, targets: 0, byGw: {}, liveCalls: 0, written: 0, skipped: 0, failed: 0 };
   const plan: Array<{ userId: string; teamId: number; gw: number; old: Record<string, unknown> }> = [];
 
   for (const profile of profiles) {
     try {
       for (const row of await store.snapshotsOf(profile.userId)) {
         const old = row.snapshot;
-        if (typeof old !== "object" || old === null || "market" in old || (only && !only.has(row.gw))) continue;
+        if (typeof old !== "object" || old === null || (only && !only.has(row.gw))) continue;
+        const market = (old as WeeklySnapshot).market;
+        if (market && !(market.hotWeeks < Math.min(HOT_WEEKS, row.gw - 1))) continue;
         plan.push({ userId: profile.userId, teamId: profile.teamId, gw: row.gw, old: old as Record<string, unknown> });
       }
     } catch (error) {
@@ -271,17 +276,21 @@ export async function runMarketBackfill(store: JournalStore, fpl: FplSource, opt
       const prior: Array<Record<string, number>> = [];
       for (const week of weeksBefore(item.gw)) prior.push(scoresOf(await liveOf(week)));
       const ids = [item.old.starters, item.old.bench].flatMap((list) => (Array.isArray(list) ? (list as number[]) : []));
+      const before = (item.old as WeeklySnapshot).market;
       const market = buildMarket({
         squadIds: ids,
         players: catalog.players,
         teams: catalog.teams,
         live: ledger,
         prior,
-        current: events.some((event) => event.id === item.gw && event.is_current === true)
+        current: events.some((event) => event.id === item.gw && event.is_current === true),
+        bank: before?.bank
       });
       if (!market) throw new Error("catalog has no prices");
-      await store.saveSnapshot(item.userId, item.gw, { ...item.old, market }, { keepSavedAt: true });
-      result.written += 1;
+      const totalPoints = typeof item.old.totalPoints === "number" ? item.old.totalPoints : null;
+      const updated = await store.updateSnapshot(item.userId, item.gw, { ...item.old, market }, { totalPoints, hotWeeks: before?.hotWeeks ?? null });
+      if (updated) result.written += 1;
+      else result.skipped += 1;
     } catch (error) {
       result.failed += 1;
       logFailure(item.teamId, item.gw, error);

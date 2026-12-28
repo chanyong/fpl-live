@@ -3,6 +3,7 @@
 //   node scripts/journal-market.mjs backup <file outside this repository>
 //   node scripts/journal-market.mjs verify <backup file>
 //   node scripts/journal-market.mjs undo            (dry run; add --write to remove the key)
+//   node scripts/journal-market.mjs restore <backup file>   (dry run; add --write to put changed values back)
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -10,13 +11,16 @@ import { isDeepStrictEqual } from "node:util";
 
 const PAGE = 500;
 
+/** A message written here, safe to print. Anything else (fetch, JSON) may quote the key or members' data. */
+class Stop extends Error {}
+
 export function client({ url, key, fetchImpl = fetch }) {
   const call = async (path, init = {}) => {
     const response = await fetchImpl(`${url}/rest/v1/journal_snapshots${path}`, {
       ...init,
       headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json", ...init.headers }
     });
-    if (!response.ok) throw new Error(`journal_snapshots ${init.method ?? "GET"} failed (${response.status})`);
+    if (!response.ok) throw new Stop(`journal_snapshots ${init.method ?? "GET"} failed (${response.status})`);
     return response;
   };
   return {
@@ -60,34 +64,56 @@ export async function undo(db, write) {
   return { dryRun: !write, targets: targets.length, removed: write ? targets.length : 0 };
 }
 
+/**
+ * Puts the backed-up snapshot back where a value other than `market` differs. A row whose saved_at changed was saved
+ * again since (a team change, say) and a missing row may have been removed on purpose: neither is touched.
+ */
+export async function restore(db, before, write) {
+  const now = new Map((await db.rows()).map((row) => [rowKey(row), row]));
+  const targets = before.filter((row) => {
+    const current = now.get(rowKey(row));
+    return current && current.saved_at === row.saved_at && !isDeepStrictEqual(withoutMarket(current.snapshot), withoutMarket(row.snapshot));
+  });
+  if (write) for (const row of targets) await db.update(row, row.snapshot);
+  return { dryRun: !write, targets: targets.length, restored: write ? targets.length : 0 };
+}
+
 export function insideRepository(file) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const path = relative(root, resolve(file));
   return !path.startsWith("..") && !isAbsolute(path);
 }
 
-async function main([command, argument]) {
-  const { SUPABASE_URL: url, SUPABASE_SERVICE_ROLE_KEY: key } = process.env;
-  if (!url || !key) throw new Error("set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY");
-  const db = client({ url, key });
+async function command_([command, argument, flag], env, fetchImpl) {
+  const url = env.SUPABASE_URL?.trim();
+  const key = env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!url || !key) throw new Stop("set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY");
+  // fetch quotes an unusable header value in its error, so the key is checked before it goes anywhere.
+  if (!/^[\x21-\x7e]+$/.test(key)) throw new Stop("SUPABASE_SERVICE_ROLE_KEY must be one line of plain ASCII");
+  const db = client({ url, key, fetchImpl });
   if (command === "backup") {
     // The repository is public and the file holds members' records.
-    if (!argument || insideRepository(argument)) throw new Error("give a backup file path outside this repository");
+    if (!argument || insideRepository(argument)) throw new Stop("give a backup file path outside this repository");
     const rows = await db.rows();
     writeFileSync(argument, JSON.stringify(rows), { flag: "wx" });
     return { rows: rows.length };
   }
   if (command === "verify") return compare(JSON.parse(readFileSync(argument, "utf8")), await db.rows());
   if (command === "undo") return undo(db, argument === "--write");
-  throw new Error("usage: backup <file> | verify <file> | undo [--write]");
+  if (command === "restore") return restore(db, JSON.parse(readFileSync(argument, "utf8")), flag === "--write");
+  throw new Stop("usage: backup <file> | verify <file> | undo [--write] | restore <file> [--write]");
+}
+
+export async function main(argv, env = process.env, { fetchImpl, out = console.log, err = console.error } = {}) {
+  try {
+    out(JSON.stringify(await command_(argv, env, fetchImpl)));
+    return 0;
+  } catch (error) {
+    err(error instanceof Stop ? error.message : "failed (details are not printed: they may contain the key or members' records)");
+    return 1;
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main(process.argv.slice(2)).then(
-    (result) => console.log(JSON.stringify(result)),
-    (error) => {
-      console.error(error.message);
-      process.exit(1);
-    }
-  );
+  process.exitCode = await main(process.argv.slice(2));
 }

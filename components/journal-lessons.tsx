@@ -56,7 +56,7 @@ function MissedRow({ missed }: { missed: MissedWeek | null }) {
   const price =
     missed.priceAt === "deadline"
       ? tr("가격은 저장할 때 계산한 추정값입니다.", "Prices are estimates worked out when the week was saved.")
-      : tr("그때 가격 자료가 없어 지금 가격으로 추정했습니다.", "Prices from that week are not on record; today's prices are used as an estimate.");
+      : tr("그때 가격 자료가 없어, 이 주를 나중에 채운 날의 가격으로 추정했습니다.", "Prices from that week are not on record; estimated with the prices on the day this week was filled in later.");
   const bank = missed.bankKnown ? "" : tr(" 남은 예산은 기록에 없어 0으로 봤습니다.", " Money in the bank is not on record and counted as zero.");
   return (
     <Row label={label} note={shown.length ? price + bank + tr(" 실제 판매가는 다를 수 있습니다.", " Your real selling price may differ.") : undefined}>
@@ -179,9 +179,9 @@ export function SeasonLessons({ season }: { season: SeasonAnalysis }) {
               </>
             )}
         </Row>
-        {net && <Row label={tr("이적 누적 손익 (감점 포함)", "Transfer balance (hits included)")}>{tr(`${net.total > 0 ? "+" : ""}${net.total}점`, `${net.total > 0 ? "+" : ""}${net.total} pts`)}</Row>}
+        {net && <Row label={tr("이적 누적 손익 (감점 포함)", "Transfer balance (hits included)")} note={tr(`결과가 기록된 ${net.weeks}주의 이적, 각각 최대 3주까지의 점수 기준`, `Transfers from ${net.weeks} recorded weeks, each followed for up to 3 weeks`)}>{tr(`${net.total > 0 ? "+" : ""}${net.total}점`, `${net.total > 0 ? "+" : ""}${net.total} pts`)}</Row>}
         {missed && (
-          <Row label={tr("자주 놓친 포지션", "Position you miss most")}>
+          <Row label={tr("자주 놓친 포지션", "Position you miss most")} note={tr("추정 가격으로 고른 후보 기준입니다.", "Based on candidates picked with estimated prices.")}>
             {tr(`${positions[missed.type]} · ${missed.of}주 중 ${missed.weeks}주`, `${positions[missed.type]} · ${missed.weeks} of ${missed.of} weeks`)}
           </Row>
         )}
