@@ -666,3 +666,18 @@ describe("the allowed team's screen", () => {
     expect(within(panel).getByRole("region", { name: "AI 의견" })).toBeInTheDocument();
   });
 });
+
+describe("item-based model notice", () => {
+  const LINE = /계산 방식이 바뀌어 수치가 전보다 낮게 보입니다/;
+
+  it("appears only when the figures come from the item-based model", async () => {
+    for (const [modelVersion, count] of [["xp1", 0], ["items1", 1]] as const) {
+      installFetch(777, { recommend: () => json({ ...recommend, modelVersion }) });
+      const { unmount } = renderPage(777);
+      const panel = await screen.findByRole("region", { name: "추천" });
+      await within(panel).findByText("이적 시나리오");
+      expect(screen.queryAllByText(LINE)).toHaveLength(count);
+      unmount();
+    }
+  });
+});

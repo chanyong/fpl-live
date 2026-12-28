@@ -1,3 +1,4 @@
+import { ITEMS_MODEL_VERSION } from "@/lib/xp/items-model";
 import { createHash } from "node:crypto";
 import type { Locale } from "@/lib/locale";
 import type { PlayerMetaMap } from "@/lib/ai/players";
@@ -39,6 +40,16 @@ FPL rules the rules engine has already applied (they are context for your explan
 - Wildcard makes the week's transfers free; Free Hit gives unlimited free transfers for one week and the squad returns to what it was the next week. Only one chip can be active in a week, and Free Hit cannot be used in two consecutive weeks. Chips come in two halves of the season (weeks 1-19 and 20-38; Wildcard and Free Hit start in week 2) and an unused chip does not carry over. After a week with a chip the next week has exactly one free transfer. T.chips_unavailable lists the chips that cannot be used now and why.
 - A blank gameweek means no fixture (xp 0); a double gameweek has two fixtures, and their xp is added.
 - The squad is the one at the last deadline; transfers or lineup changes made since are not visible. Mention this only if it matters to a call.`;
+
+// The one sentence of each system prompt that says how the expected points were made.
+const XP1_EXPLAINED =
+  "Expected points (xp1) are simple estimates from form, points per game, start ratio, fixture difficulty and home or away; treat them as rough and say when a call is close.";
+export const ITEMS_EXPLAINED =
+  "Expected points (xp1 is the next gameweek, xp3 and xp5 the discounted sums) add up separate estimates of appearance, goals, assists, clean sheet, saves, bonus and cards from this season's records, team strength, opponent and venue; they do not use form. Treat them as rough and say when a call is close.";
+
+export function systemPromptFor(modelVersion: string) {
+  return modelVersion === ITEMS_MODEL_VERSION ? SYSTEM_PROMPT.replace(XP1_EXPLAINED, ITEMS_EXPLAINED) : SYSTEM_PROMPT;
+}
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
@@ -230,7 +241,7 @@ export function buildAiInput(args: {
   }
 
   return {
-    system: SYSTEM_PROMPT,
+    system: systemPromptFor(payload.modelVersion),
     user,
     inputHash: createHash("sha256").update(AI_PROMPT_VERSION).update("\n").update(user).digest("hex"),
     context: {
