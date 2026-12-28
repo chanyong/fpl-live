@@ -53,6 +53,14 @@ export function scoresOf(live: Array<{ id: number; points: number }>): Record<st
   return scores;
 }
 
+/** Who left the squad since the week before; a free hit squad is skipped over because it reverts. */
+export function soldSince(gw: number, squadIds: number[], weekOf: (gw: number) => { ids: number[]; chip: string | null } | undefined): number[] {
+  let base = weekOf(gw - 1);
+  if (base?.chip === "freehit") base = weekOf(gw - 2);
+  const now = new Set(squadIds);
+  return base && squadIds.length ? base.ids.filter((id) => !now.has(id)) : [];
+}
+
 export function buildMarket(input: {
   squadIds: number[];
   players: MarketCatalogPlayer[];
@@ -63,6 +71,8 @@ export function buildMarket(input: {
   /** True when the week being saved is still FPL's current one, so the deadline price can be worked out. */
   current: boolean;
   bank?: number;
+  /** Players sold this week: left out of `top` and `hot`. */
+  soldIds?: number[];
 }): SnapshotMarket | undefined {
   // A catalog without prices cannot say what was affordable.
   if (!input.players.some((player) => player.price !== undefined)) return undefined;
@@ -79,7 +89,8 @@ export function buildMarket(input: {
     price: priceOf(player),
     ...(input.prior.length ? { prior: priorOf(player.id) } : {})
   });
-  const known = input.players.filter((player) => player.type >= 1 && player.type <= 4 && priceOf(player) > 0);
+  const sold = new Set(input.soldIds ?? []);
+  const known = input.players.filter((player) => player.type >= 1 && player.type <= 4 && priceOf(player) > 0 && !sold.has(player.id));
   const best = (value: (id: number) => number, floor: number) =>
     [1, 2, 3, 4].flatMap((type) =>
       known

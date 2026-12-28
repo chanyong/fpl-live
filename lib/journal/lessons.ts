@@ -153,11 +153,12 @@ function transferResultOf(snapshot: WeeklySnapshot, byGw: Squads, upTo = Infinit
   return { chip, inPoints, outPoints, net: inPoints - outPoints - snapshot.transferCost, later };
 }
 
-function missedOf(snapshot: WeeklySnapshot): MissedWeek | null {
+function missedOf(snapshot: WeeklySnapshot, byGw: Squads): MissedWeek | null {
   const market = snapshot.market;
   const squad = snapshot.players;
   if (!market || !squad || squad.length === 0) return null;
-  const owned = new Set(squad.map((player) => player.id));
+  // Players sold this week already show on the transfer line.
+  const owned = new Set([...squad.map((player) => player.id), ...(squadChange(snapshot, byGw)?.outs ?? [])]);
   const bank = market.bank ?? 0;
   const rated = market.hotWeeks >= 2;
   const form = (player: SnapshotPlayer) => market.squadPrior[String(player.id)] ?? 0;
@@ -195,8 +196,19 @@ function missedOf(snapshot: WeeklySnapshot): MissedWeek | null {
   };
 }
 
-/** Kind drives the no-repeat rule; weight says how big the event was that week. */
-type Candidate = Line & { kind: string; weight: number };
+/** One thing to do next week. `id` is shared by wordings that differ only in a name or position. */
+type Advice = Line & { id: string };
+
+/** Kind drives the no-repeat rule; weight says how big the event was that week. `advice` is in order of preference. */
+type Candidate = Line & { kind: string; weight: number; advice: Advice[] };
+
+/** A lesson as told: the fact plus, when one is left that the last weeks did not use, a piece of advice. */
+type Told = Line & { kind: string; adviceId: string | null };
+
+/** How many earlier weeks a piece of advice is not said again. */
+const ADVICE_MEMORY = 6;
+
+const advise = (pool: string, ...lines: Array<[string, string]>): Advice[] => lines.map(([ko, en], index) => ({ id: `${pool}${index}`, ko, en }));
 
 const POSITIONS: Record<number, [string, string]> = { 1: ["골키퍼", "goalkeeper"], 2: ["수비수", "defender"], 3: ["미드필더", "midfielder"], 4: ["공격수", "forward"] };
 const signed = (value: number) => `${value > 0 ? "+" : ""}${value}`;
@@ -207,7 +219,7 @@ type Facts = Omit<WeekAnalysis, "lessons">;
 
 function candidatesFor(snapshot: WeeklySnapshot, byGw: Squads, facts: Facts): Candidate[] {
   const out: Candidate[] = [];
-  const add = (kind: string, weight: number, ko: string, en: string) => out.push({ kind, weight, ko, en });
+  const add = (kind: string, weight: number, ko: string, en: string, advice: Advice[] = []) => out.push({ kind, weight, ko, en, advice });
   const squad = snapshot.players ?? [];
   const starters = squad.filter((player) => player.slot <= 11);
   const { captain, transfers, transferResult: result, missed, vsAverage } = facts;
@@ -223,11 +235,22 @@ function candidatesFor(snapshot: WeeklySnapshot, byGw: Squads, facts: Facts): Ca
     add(
       "transfer",
       cost > 0 || Math.abs(result.net) >= 8 ? 75 : 60,
-      `들인 ${ins.ko} ${result.inPoints}점, 내보낸 ${outs.ko} ${result.outPoints}점${hitKo}. ${good ? "무엇을 보고 골랐는지 적어 두고 다음에도 써 보세요." : "한 주로는 이르니 다음 주 누적을 확인하세요."}`,
-      `Bought ${ins.en}: ${result.inPoints}. Sold ${outs.en}: ${result.outPoints}${hitEn}. ${good ? "Note what you saw in them and use it again." : "One week is early; check the running total next week."}`
+      `들인 ${ins.ko} ${result.inPoints}점, 내보낸 ${outs.ko} ${result.outPoints}점${hitKo}.`,
+      `Bought ${ins.en}: ${result.inPoints}. Sold ${outs.en}: ${result.outPoints}${hitEn}.`,
+      good
+        ? advise(
+            "bought-good",
+            ["무엇을 보고 골랐는지 적어 두고 다음에도 써 보세요.", "Note what you saw in them and use it again."],
+            ["다음 주에도 선발로 나오는지 확인하세요.", "Check they start again next week."]
+          )
+        : advise(
+            "bought-early",
+            ["한 주로는 이르니 다음 주 누적을 확인하세요.", "One week is early; check the running total next week."],
+            ["다음 경기에서 뛰는 시간을 먼저 보세요.", "Look at their minutes in the next match first."]
+          )
     );
   } else if (cost > 0) {
-    add("transfer", 70, `감점 ${cost}점을 내고 이적했습니다. 다음 2주 동안 들인 선수 점수를 확인하세요.`, `You paid a ${cost}-point hit. Check the new players' scores over the next two weeks.`);
+    add("transfer", 70, `감점 ${cost}점을 내고 이적했습니다.`, `You paid a ${cost}-point hit.`, advise("hit", ["다음 2주 동안 들인 선수 점수를 확인하세요.", "Check the new players' scores over the next two weeks."]));
   }
 
   // The transfer made two weeks ago now has its full three-week record.
@@ -240,8 +263,9 @@ function candidatesFor(snapshot: WeeklySnapshot, byGw: Squads, facts: Facts): Ca
       add(
         "followup",
         52,
-        `GW${earlier.gw}에 들인 ${ins.ko}: ${FOLLOW_WEEKS}주 누적 손익 ${signed(past.later.net)}점(내보낸 선수와 비교). ${past.later.net > 0 ? "그때의 선택 기준을 다음 이적에도 써 보세요." : past.later.net === 0 ? "세 주 점수는 양쪽이 같았습니다." : "세 주 동안은 내보낸 선수 쪽 점수가 더 높았습니다."}`,
-        `GW${earlier.gw} signings ${ins.en}: ${signed(past.later.net)} over ${FOLLOW_WEEKS} weeks against the players sold. ${past.later.net > 0 ? "Use the same yardstick next time." : past.later.net === 0 ? "Both sides scored the same over the three weeks." : "The players sold scored more over those three weeks."}`
+        `GW${earlier.gw}에 들인 ${ins.ko}: ${FOLLOW_WEEKS}주 누적 손익 ${signed(past.later.net)}점(내보낸 선수와 비교).`,
+        `GW${earlier.gw} signings ${ins.en}: ${signed(past.later.net)} over ${FOLLOW_WEEKS} weeks against the players sold.`,
+        past.later.net > 0 ? advise("followup", ["그때의 선택 기준을 다음 이적에도 써 보세요.", "Use the same yardstick next time."]) : []
       );
     }
   }
@@ -252,8 +276,13 @@ function candidatesFor(snapshot: WeeklySnapshot, byGw: Squads, facts: Facts): Ca
     add(
       "missed",
       55 + Math.min(known.points - known.outPoints, 15),
-      `최근 ${missed!.hotWeeks}주 ${known.prior}점이던 ${ko} ${known.name}, 이번 주 ${known.points}점. ${known.out}(${known.outPoints}점) 자리에 살 수 있는 값이었습니다(추정). 다음 이적 전에 ${ko} 최근 점수를 비교해 보세요.`,
-      `${known.name} (${en}) had ${known.prior} points over ${missed!.hotWeeks} weeks and scored ${known.points}. He looked affordable in place of ${known.out} (${known.outPoints}), by estimate. Compare recent ${en} scores before your next move.`
+      `최근 ${missed!.hotWeeks}주 ${known.prior}점이던 ${ko} ${known.name}, 이번 주 ${known.points}점. ${known.out}(${known.outPoints}점) 자리에 살 수 있는 가격이었습니다(추정).`,
+      `${known.name} (${en}) had ${known.prior} points over ${missed!.hotWeeks} weeks and scored ${known.points}. He looked affordable in place of ${known.out} (${known.outPoints}), by estimate.`,
+      advise(
+        "missed",
+        [`다음 이적 전에 ${ko} 최근 점수를 비교해 보세요.`, `Compare recent ${en} scores before your next move.`],
+        [`관심 가는 ${ko} 한두 명을 적어 두고 다음 주 출전을 확인하세요.`, `Shortlist a ${en} or two and check they play next week.`]
+      )
     );
   }
   const surprise = missed?.surprise[0] ?? missed?.plain[0];
@@ -262,23 +291,38 @@ function candidatesFor(snapshot: WeeklySnapshot, byGw: Squads, facts: Facts): Ca
     add(
       "surprise",
       40,
-      `${ko} ${surprise.name}(${surprise.team})의 ${surprise.points}점은 ${missed!.surprise[0] ? "미리 알기 어려운 깜짝 득점이었습니다" : "이번 주 눈에 띈 점수입니다"}. 바로 따라 사기보다 다음 1~2경기의 출전 시간을 지켜보세요.`,
-      `${surprise.name} (${en}, ${surprise.team}) scored ${surprise.points}${missed!.surprise[0] ? ", which was hard to see coming" : ""}. Watch his minutes for a game or two before chasing.`
+      `${ko} ${surprise.name}(${surprise.team})의 ${surprise.points}점은 ${missed!.surprise[0] ? "미리 알기 어려운 깜짝 득점이었습니다" : "이번 주 눈에 띈 점수입니다"}.`,
+      `${surprise.name} (${en}, ${surprise.team}) scored ${surprise.points}${missed!.surprise[0] ? ", which was hard to see coming" : ""}.`,
+      advise(
+        "surprise",
+        ["바로 따라 사기보다 다음 1~2경기의 출전 시간을 지켜보세요.", "Watch his minutes for a game or two before chasing."],
+        ["다음 주에도 점수를 내는지 한 번 더 확인하세요.", "See whether he returns again next week."]
+      )
     );
   }
 
   if (captain?.vice) {
     const [ko, en] = snapshot.chip === "3xc" ? ["세 배", "tripled"] : ["두 배", "doubled"];
-    add("captain", 95, `주장이 출전하지 않아 부주장 점수가 ${ko}로 계산됐습니다. 마감 전에 주장의 출전 가능성을 확인해 보세요.`, `Your captain did not play, so the vice-captain's points were ${en}. Check your captain is likely to play before the deadline.`);
+    add("captain", 95, `주장이 출전하지 않아 부주장 점수가 ${ko}로 계산됐습니다.`, `Your captain did not play, so the vice-captain's points were ${en}.`, advise(
+      "vice",
+      ["마감 전에 주장의 출전 가능성을 확인해 보세요.", "Check your captain is likely to play before the deadline."],
+      ["부주장도 출전이 확실한 선수로 두세요.", "Keep a sure starter as vice-captain."]
+    ));
   } else if (captain && captain.gap >= 8) {
     add(
       "captain",
       50 + Math.min(captain.gap, 20),
-      `주장 ${captain.name} ${captain.points}점, 팀 안 대안 ${captain.bestName} ${captain.bestPoints}점이었습니다. 다음 마감 전에 두 후보를 상대와 출전 가능성으로 나란히 비교해 보세요.`,
-      `Captain ${captain.name} ${captain.points}; the alternative ${captain.bestName} made ${captain.bestPoints}. Next deadline, compare two candidates side by side on opponent and minutes.`
+      `주장 ${captain.name} ${captain.points}점, 팀 안 대안 ${captain.bestName} ${captain.bestPoints}점이었습니다.`,
+      `Captain ${captain.name} ${captain.points}; the alternative ${captain.bestName} made ${captain.bestPoints}.`,
+      advise(
+        "captain",
+        ["다음 마감 전에 두 후보를 상대와 출전 가능성으로 나란히 비교해 보세요.", "Next deadline, compare two candidates side by side on opponent and minutes."],
+        ["주장을 정하기 전에 후보들의 최근 3경기 점수를 살펴보세요.", "Before naming a captain, look at each candidate's last three scores."],
+        ["다음 주장은 고른 이유를 한 줄 남겨 두고 결과와 견줘 보세요.", "Write one line on your next captain pick and check it against the result."]
+      )
     );
   } else if (captain && captain.gap === 0 && captain.points >= 6) {
-    add("captain", 46, `주장 ${captain.name}의 ${captain.points}점이 팀 안 최고였습니다. 고른 기준을 적어 두면 다음에도 쓸 수 있습니다.`, `Captain ${captain.name} topped your squad with ${captain.points}. Note why you picked him so you can reuse it.`);
+    add("captain", 46, `주장 ${captain.name}의 ${captain.points}점이 팀 안 최고였습니다.`, `Captain ${captain.name} topped your squad with ${captain.points}.`, advise("captain-top", ["고른 기준을 적어 두면 다음에도 쓸 수 있습니다.", "Note why you picked him so you can reuse it."]));
   }
 
   // A finished week's picks have already moved a subbed-out starter to the bench slots.
@@ -290,23 +334,32 @@ function candidatesFor(snapshot: WeeklySnapshot, byGw: Squads, facts: Facts): Ca
     add(
       "noshow",
       62 + 5 * absent.length,
-      `선발 ${names.ko} 미출전. ${came.length ? `자동 교체 ${listed(came.map((player) => player.name)).ko} 덕분에 ${total(came)}점을 얻었습니다.` : "자동 교체는 없었습니다."} 마감 전에 출전 소식을 보고 후보 1순위를 정해 두세요.`,
-      `${names.en} did not play. ${came.length ? `Auto subs (${listed(came.map((player) => player.name)).en}) added ${total(came)}.` : "No auto sub came on."} Check team news and set your first bench player before the deadline.`
+      `선발 ${names.ko} 미출전. ${came.length ? `자동 교체 ${listed(came.map((player) => player.name)).ko} 덕분에 ${total(came)}점을 얻었습니다.` : "자동 교체는 없었습니다."}`,
+      `${names.en} did not play. ${came.length ? `Auto subs (${listed(came.map((player) => player.name)).en}) added ${total(came)}.` : "No auto sub came on."}`,
+      advise(
+        "noshow",
+        ["마감 전에 출전 소식을 보고 후보 1순위를 정해 두세요.", "Check team news and set your first bench player before the deadline."],
+        ["후보 순서를 뛸 가능성이 높은 선수부터 다시 놓아 보세요.", "Reorder the bench with the likeliest starters first."],
+        ["출전이 잦게 끊기는 선수는 교체 후보로 올려 두세요.", "Put a player who keeps missing games on your list to replace."]
+      )
     );
   }
 
   const bench = squad.filter((player) => player.slot > 11);
   if (snapshot.chip === "bboost" && bench.length) {
-    add("chip", 90, `벤치 부스트로 후보 ${total(bench)}점이 더해졌습니다. 남은 칩은 15명이 모두 뛸 가능성이 높은 주에 맞춰 보세요.`, `Bench Boost added ${total(bench)} from your bench. Time the next chip for a week when your whole squad is likely to play.`);
+    add("chip", 90, `벤치 부스트로 후보 ${total(bench)}점이 더해졌습니다.`, `Bench Boost added ${total(bench)} from your bench.`, advise("bboost", ["남은 칩은 15명이 모두 뛸 가능성이 높은 주에 맞춰 보세요.", "Time the next chip for a week when your whole squad is likely to play."]));
   } else if (snapshot.chip === "3xc" && captain && !captain.vice) {
-    add("chip", 90, `트리플 캡틴으로 ${captain.name} 점수가 한 번 더(+${captain.points}점) 더해졌습니다. 칩을 고른 이유를 적어 다음 시즌 판단에 써 보세요.`, `Triple Captain added ${captain.name}'s ${captain.points} once more. Note why you played it, for next time.`);
+    add("chip", 90, `트리플 캡틴으로 ${captain.name} 점수가 한 번 더(+${captain.points}점) 더해졌습니다.`, `Triple Captain added ${captain.name}'s ${captain.points} once more.`, advise("triple", ["칩을 고른 이유를 적어 다음 시즌 판단에 써 보세요.", "Note why you played it, for next time."]));
   } else if (result?.chip) {
     const [ko, en] = result.chip === "wildcard" ? ["와일드카드", "Wildcard"] : ["프리 히트", "Free Hit"];
     add(
       "chip",
       90,
-      `${ko}: 새로 넣은 선수 ${result.inPoints}점, 뺀 선수 ${result.outPoints}점(${signed(result.net)}점). ${result.chip === "wildcard" ? "한 주로 판단하지 말고 3주 누적을 확인하세요." : "다음 주에는 원래 팀의 출전 가능성부터 확인하세요."}`,
-      `${en}: players brought in ${result.inPoints}, players left out ${result.outPoints} (${signed(result.net)}). ${result.chip === "wildcard" ? "Judge it on the three-week total." : "Next week, check your usual squad's availability first."}`
+      `${ko}: 새로 넣은 선수 ${result.inPoints}점, 뺀 선수 ${result.outPoints}점(${signed(result.net)}점).`,
+      `${en}: players brought in ${result.inPoints}, players left out ${result.outPoints} (${signed(result.net)}).`,
+      result.chip === "wildcard"
+        ? advise("wildcard", ["한 주로 판단하지 말고 3주 누적을 확인하세요.", "Judge it on the three-week total."])
+        : advise("freehit", ["다음 주에는 원래 팀의 출전 가능성부터 확인하세요.", "Next week, check your usual squad's availability first."])
     );
   }
 
@@ -316,11 +369,15 @@ function candidatesFor(snapshot: WeeklySnapshot, byGw: Squads, facts: Facts): Ca
     if (members.length < 3) continue;
     const sum = total(members);
     if (sum >= 20 && sum >= members.length * 6 && sum >= total(starters) * 0.4) {
-      add("club", 34, `${club} ${members.length}명이 ${sum}점을 냈습니다. 다음 상대를 보고 계속 함께 둘지 정해 보세요.`, `Your ${members.length} ${club} players made ${sum}. Check their next opponent before keeping them all.`);
+      add("club", 34, `${club} ${members.length}명이 ${sum}점을 냈습니다.`, `Your ${members.length} ${club} players made ${sum}.`, advise("club-good", ["다음 상대를 보고 계속 함께 둘지 정해 보세요.", "Check their next opponent before keeping them all."]));
       break;
     }
     if (sum <= members.length * 2) {
-      add("club", 36, `${club} ${members.length}명이 합쳐 ${sum}점이었습니다. 한 팀에 몰리면 한 경기에 크게 흔들리니 다음 상대를 확인해 보세요.`, `Your ${members.length} ${club} players made ${sum} between them. One match moves them together, so check the next opponent.`);
+      add("club", 36, `${club} ${members.length}명이 합쳐 ${sum}점이었습니다.`, `Your ${members.length} ${club} players made ${sum} between them.`, advise(
+        "club-low",
+        ["한 팀에 몰리면 한 경기에 크게 흔들리니 그 팀의 다음 일정을 보세요.", "One match moves them together, so check that club's coming fixtures."],
+        ["그 팀 선수를 모두 둘지 한 자리는 나눌지 정해 보세요.", "Decide whether to keep them all or spread one spot elsewhere."]
+      ));
       break;
     }
   }
@@ -333,8 +390,14 @@ function candidatesFor(snapshot: WeeklySnapshot, byGw: Squads, facts: Facts): Ca
       add(
         "bench",
         48 + Math.min(left[0].points, 20),
-        `후보 ${names.map((player) => `${player.name} ${player.points}점`).join(", ")}이 점수에 들어가지 않았습니다. 다음 마감 전에 이 선수의 상대를 선발과 비교해 보세요.`,
-        `${names.map((player) => `${player.name} ${player.points}`).join(", ")} stayed on the bench. Before the next deadline, compare that fixture with your starters'.`
+        `후보 ${names.map((player) => `${player.name} ${player.points}점`).join(", ")}이 점수에 들어가지 않았습니다.`,
+        `${names.map((player) => `${player.name} ${player.points}`).join(", ")} stayed on the bench.`,
+        advise(
+          "bench",
+          ["다음 마감 전에 이 선수의 상대를 선발과 비교해 보세요.", "Before the next deadline, compare that fixture with your starters'."],
+          ["선발 끝자리와 후보 첫 자리를 한 번 더 맞바꿔 생각해 보세요.", "Weigh your last starter against your first bench player once more."],
+          ["후보 선수의 최근 출전 시간을 보고 선발 여부를 정하세요.", "Use his recent minutes to decide whether he starts."]
+        )
       );
     }
   }
@@ -348,31 +411,34 @@ function candidatesFor(snapshot: WeeklySnapshot, byGw: Squads, facts: Facts): Ca
       });
       if (!low) continue;
       const [ko, en] = POSITIONS[type];
-      add("trend", 58, `3주 연속 선발 ${ko} 평균이 3점에 못 미쳤습니다. 다음 이적 때 ${ko}부터 앞 일정을 비교해 보세요.`, `Your starting ${en}s averaged under 3 three weeks running. Compare their coming fixtures first.`);
+      add("trend", 58, `3주 연속 선발 ${ko} 평균이 3점에 못 미쳤습니다.`, `Your starting ${en}s averaged under 3 three weeks running.`, advise(
+        "trend",
+        [`다음 이적 때 ${ko}부터 앞 일정을 비교해 보세요.`, `Compare your ${en}s' coming fixtures first.`],
+        [`${ko} 중 출전이 가장 불안한 한 명을 먼저 점검하세요.`, `Start with the ${en} whose minutes are least certain.`]
+      ));
       break;
     }
     const gaps = lastThree.map((week) => (week!.average != null ? week!.points - week!.average : null));
     if (gaps.every((gap) => gap !== null && gap > 0)) {
-      add("run", 38, "3주 연속 평균보다 높았습니다. 잘 되는 뼈대는 두고 한 자리만 살펴보세요.", "Above average three weeks running. Keep the core and look at one spot only.");
+      add("run", 38, "3주 연속 평균보다 높았습니다.", "Above average three weeks running.", advise("run-up", ["잘 되는 뼈대는 두고 한 자리만 살펴보세요.", "Keep the core and look at one spot only."], ["서두르지 말고 무료 이적을 아껴 둘지 생각해 보세요.", "Consider saving the free transfer."]));
     } else if (gaps.every((gap) => gap !== null && gap < 0)) {
-      add("run", 56, "3주 연속 평균보다 낮았습니다. 다음 주에는 출전이 불안한 선수 한 명부터 점검해 보세요.", "Below average three weeks running. Start by checking one player whose minutes are in doubt.");
+      add("run", 56, "3주 연속 평균보다 낮았습니다.", "Below average three weeks running.", advise("run-down", ["다음 주에는 출전이 불안한 선수 한 명부터 점검해 보세요.", "Start by checking one player whose minutes are in doubt."], ["앞 3경기 일정이 어려운 선수를 한 명 골라 대안을 찾아보세요.", "Pick one player with a hard run and line up an alternative."]));
     }
   }
 
   const top = [...starters].sort((a, b) => b.points - a.points)[0];
   if (vsAverage !== null && vsAverage >= 8 && top) {
-    add("good", 44, `평균보다 ${vsAverage}점 높았고 ${top.name} ${top.points}점이 가장 컸습니다. 잘 된 이유를 한 줄 적어 두세요.`, `${vsAverage} above average, led by ${top.name} with ${top.points}. Write one line on what worked.`);
+    add("good", 44, `평균보다 ${vsAverage}점 높았고 ${top.name} ${top.points}점이 가장 컸습니다.`, `${vsAverage} above average, led by ${top.name} with ${top.points}.`, advise("good", ["잘 된 이유를 한 줄 적어 두세요.", "Write one line on what worked."], ["이번에 통한 선택이 다음 일정에도 맞는지 보세요.", "Check whether what worked still suits the next fixtures."]));
   }
   if (vsAverage !== null) {
     add(
       "average",
       10,
-      vsAverage === 0
-        ? "평균과 같았습니다. 급하게 바꾸기보다 흐름을 더 지켜보세요."
-        : vsAverage > 0
-          ? `평균보다 ${vsAverage}점 높았습니다. 급하게 바꾸기보다 흐름을 더 지켜보세요.`
-          : `평균보다 ${-vsAverage}점 낮았습니다. 한 주는 운의 영향이 크니 2~3주 흐름을 보고 바꾸세요.`,
-      vsAverage === 0 ? "Right on the average. No need to rush changes." : vsAverage > 0 ? `${vsAverage} above average. No need to rush changes.` : `${-vsAverage} below average. One week is noisy; look at 2-3 weeks before changing.`
+      vsAverage === 0 ? "평균과 같았습니다." : vsAverage > 0 ? `평균보다 ${vsAverage}점 높았습니다.` : `평균보다 ${-vsAverage}점 낮았습니다.`,
+      vsAverage === 0 ? "Right on the average." : vsAverage > 0 ? `${vsAverage} above average.` : `${-vsAverage} below average.`,
+      vsAverage >= 0
+        ? advise("steady", ["급하게 바꾸기보다 흐름을 더 지켜보세요.", "No need to rush changes."])
+        : advise("noisy", ["한 주는 운의 영향이 크니 2~3주 흐름을 보고 바꾸세요.", "One week is noisy; look at 2-3 weeks before changing."])
     );
   }
   return out;
@@ -423,30 +489,39 @@ function factsOf(snapshot: WeeklySnapshot, byGw: Squads): Facts {
         }
       : null,
     transferResult: transferResultOf(snapshot, byGw),
-    missed: missedOf(snapshot)
+    missed: missedOf(snapshot, byGw)
   };
 }
 
-const chosenCache = new WeakMap<Squads, Map<number, Candidate[]>>();
+const toldCache = new WeakMap<Squads, Map<number, Told[]>>();
 
 /** What this week says depends on what the weeks before said, so those are worked out first (and kept). */
-function chosenFor(snapshot: WeeklySnapshot, byGw: Squads): Candidate[] {
-  let cache = chosenCache.get(byGw);
-  if (!cache) chosenCache.set(byGw, (cache = new Map()));
+function toldFor(snapshot: WeeklySnapshot, byGw: Squads): Told[] {
+  let cache = toldCache.get(byGw);
+  if (!cache) toldCache.set(byGw, (cache = new Map()));
   const hit = cache.get(snapshot.gw);
   if (hit) return hit;
-  const kinds = (gw: number) => {
+  const earlier = (gw: number) => {
     const week = byGw.get(gw);
-    return new Set(week ? chosenFor(week, byGw).map((item) => item.kind) : []);
+    return week ? toldFor(week, byGw) : [];
   };
-  const last = kinds(snapshot.gw - 1);
-  const chosen = choose(candidatesFor(snapshot, byGw, factsOf(snapshot, byGw)), last, kinds(snapshot.gw - 2));
-  cache.set(snapshot.gw, chosen);
-  return chosen;
+  // Oldest first, so the recursion never runs deeper than one week at a time.
+  const recent = Array.from({ length: ADVICE_MEMORY }, (_, back) => earlier(snapshot.gw - ADVICE_MEMORY + back));
+  const kinds = (gw: number) => new Set(earlier(gw).map((item) => item.kind));
+  const used = new Set(recent.flatMap((week) => week.map((item) => item.adviceId)));
+  const chosen = choose(candidatesFor(snapshot, byGw, factsOf(snapshot, byGw)), kinds(snapshot.gw - 1), kinds(snapshot.gw - 2));
+  const told = chosen.map(({ kind, ko, en, advice }): Told => {
+    const next = advice.find((item) => !used.has(item.id));
+    if (!next) return { kind, ko, en, adviceId: null };
+    used.add(next.id);
+    return { kind, ko: `${ko} ${next.ko}`, en: `${en} ${next.en}`, adviceId: next.id };
+  });
+  cache.set(snapshot.gw, told);
+  return told;
 }
 
 export function analyzeWeek(snapshot: WeeklySnapshot, byGw: Squads): WeekAnalysis {
-  return { ...factsOf(snapshot, byGw), lessons: chosenFor(snapshot, byGw).map(({ ko, en }) => ({ ko, en })) };
+  return { ...factsOf(snapshot, byGw), lessons: toldFor(snapshot, byGw).map(({ ko, en }) => ({ ko, en })) };
 }
 
 /** `seen` lists the recorded (transfer week, followed week) pairs, to tell whether two samples cover the same period. */
@@ -498,7 +573,7 @@ export function analyzeSeason(snapshots: WeeklySnapshot[]): SeasonAnalysis {
   const missedByType = new Map<number, number>();
   let ratedWeeks = 0;
   for (const snapshot of snapshots) {
-    const missed = missedOf(snapshot);
+    const missed = missedOf(snapshot, byGw);
     if (missed && missed.hotWeeks >= 2) {
       ratedWeeks += 1;
       for (const type of new Set(missed.known.map((item) => item.type))) missedByType.set(type, (missedByType.get(type) ?? 0) + 1);

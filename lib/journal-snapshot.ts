@@ -141,7 +141,7 @@ export function buildWeeklySnapshot(input: {
   /** Players of recent squads; those not picked this week are kept in `watch`. */
   watchIds?: number[];
   /** Present: also store `market` (needs `detail` with prices). */
-  market?: { prior: Array<Record<string, number>>; current: boolean };
+  market?: { prior: Array<Record<string, number>>; current: boolean; soldIds?: number[] };
 }): WeeklySnapshot | null {
   const row = input.history.current.find((item) => item.event === input.gw);
   if (!row) return null;
@@ -202,6 +202,7 @@ export function buildWeeklySnapshot(input: {
         live: detail.live,
         prior: input.market.prior,
         current: input.market.current,
+        soldIds: input.market.soldIds,
         bank: row.bank
       })
     : undefined;

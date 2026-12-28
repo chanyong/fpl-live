@@ -138,6 +138,28 @@ describe("transfer results", () => {
   });
 });
 
+describe("sold players and repeated advice", () => {
+  it("never offers a player sold that week as a missed one, in the saved slice or on screen", () => {
+    expect(buildMarket({ squadIds: [1], players: CATALOG, teams: TEAMS, live: live({ 21: 15 }), prior: [{ "21": 9 }], current: true, soldIds: [21] })!.top).toEqual([]);
+    const before = week(4, { ids: IDS.map((id) => (id === 9 ? 21 : id)) });
+    const current = week(5, { scores: { 21: 15 } });
+    const missed = analyzeWeek(current, map([before, current])).missed!;
+    expect([...missed.known, ...missed.surprise, ...missed.plain].map((player) => player.name)).not.toContain("Surprise");
+    expect(current.market!.top.map((player) => player.name)).toContain("Surprise");
+  });
+
+  it("does not repeat a piece of advice within six weeks", () => {
+    const weeks = Array.from({ length: 8 }, (_, index) => week(index + 1, { benchPoints: 14, scores: { 20: 12, 13: 11, 8: 14 }, absent: [2] }));
+    const byGw = map(weeks);
+    const advice = weeks.map((item) => analyzeWeek(item, byGw).lessons.flatMap((line) => line.ko.split(". ").slice(1).join(". ").match(/[^.]*(세요|니다)\./g) ?? []));
+    const asked = (line: string) => line.trim().endsWith("세요.");
+    for (let index = 1; index < advice.length; index += 1) {
+      const recent = advice.slice(Math.max(0, index - 6), index).flat().filter(asked);
+      for (const line of advice[index].filter(asked)) expect(recent).not.toContain(line);
+    }
+  });
+});
+
 describe("auto substitutions", () => {
   it("counts the starter FPL moved to the bench as absent and credits only his replacement", () => {
     // Fake2 did not play: he now sits in slot 13 and Fake13 holds his place.
@@ -264,6 +286,14 @@ describe("market backfill", () => {
     expect(await runMarketBackfill(store, fpl, { write: true })).toMatchObject({ targets: 1, written: 1 });
     expect(data.a[0].snapshot.market).toMatchObject({ hotWeeks: 2, bank: 9 });
     expect(data.a[1].snapshot.market).toEqual(stale);
+  });
+
+  it("leaves a player sold that week out of the saved lists", async () => {
+    const data = { a: [{ gw: 2, snapshot: { ...OLD, gw: 2, starters: [...IDS.slice(0, 10), 20] } as Record<string, unknown> }, { gw: 3, snapshot: { ...OLD } }] };
+    const { store, fpl } = backfillFixture(data);
+    await runMarketBackfill(store, fpl, { write: true, gws: [3] });
+    const market = data.a[1].snapshot.market as SnapshotMarket;
+    expect([...market.top, ...market.hot].map((player) => player.id)).not.toContain(20);
   });
 
   it("gives the same value when written in stages", async () => {

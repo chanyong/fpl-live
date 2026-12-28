@@ -7,6 +7,9 @@ import { MIN_TRANSFERS, type Line, type Missed, type MissedWeek, type SeasonAnal
 
 const POSITION: Record<number, string> = { 1: "GKP", 2: "DEF", 3: "MID", 4: "FWD" };
 
+/** "1 week", "2 weeks". */
+const weeksEn = (count: number) => `${count} ${count === 1 ? "week" : "weeks"}`;
+
 function Row({ label, children, note }: { label: string; children: ReactNode; note?: string }) {
   return (
     <div className="py-2">
@@ -120,7 +123,7 @@ export function WeekLessons({ analysis, benchPoints, transferCost, chip }: { ana
           label={tr("이적 결과", "Transfer results")}
           note={
             transferResult
-              ? (transferResult.chip ? tr("칩 주라 평소 이적과 따로 봅니다. ", "A chip week, kept apart from ordinary transfers. ") : "") +
+              ? (transferResult.chip ? tr("칩을 쓴 주라 평소 이적과 나누어 봅니다. ", "A chip week, kept apart from ordinary transfers. ") : "") +
                 tr(
                   `이번 주 ${transferResult.inPoints}점 대 ${transferResult.outPoints}점, 감점 반영 ${signed(transferResult.net)}점`,
                   `This week ${transferResult.inPoints} v ${transferResult.outPoints}, ${signed(transferResult.net)} after hits`
@@ -156,15 +159,15 @@ export function SeasonLessons({ season }: { season: SeasonAnalysis }) {
   return (
     <section aria-label={tr("시즌 교훈", "Season lessons")} className="mt-6 border-y border-[var(--border)] py-4">
       <h2 className="text-title-lg font-semibold">{tr("시즌 교훈", "Season lessons")}</h2>
-      <p className="text-meta text-[var(--muted)]">{tr(`저장된 ${season.weeks}주 기준`, `Based on ${season.weeks} saved weeks`)}</p>
+      <p className="text-meta text-[var(--muted)]">{tr(`저장된 ${season.weeks}주 기준`, `Based on ${season.weeks} saved ${season.weeks === 1 ? "week" : "weeks"}`)}</p>
       <dl className="mt-2 grid gap-x-6 md:grid-cols-2">
         <Row label={tr("주장 (주장 미출전 주 제외)", "Captain (weeks he did not play excluded)")}>
           {captain
-            ? tr(`${captain.weeks}주 중 ${captain.topWeeks}주 팀 안 최고 · 평균 차이 ${captain.averageGap}점`, `Top of squad in ${captain.topWeeks} of ${captain.weeks} weeks · average gap ${captain.averageGap}`)
+            ? tr(`${captain.weeks}주 중 ${captain.topWeeks}주 팀 안 최고 · 평균 차이 ${captain.averageGap}점`, `Top of squad in ${captain.topWeeks} of ${weeksEn(captain.weeks)} · average gap ${captain.averageGap}`)
             : none}
         </Row>
         <Row label={tr("후보 (벤치 부스트 주 제외)", "Bench (Bench Boost weeks excluded)")}>
-          {bench ? tr(`${bench.weeks}주 합계 ${bench.total}점`, `${bench.total} points over ${bench.weeks} weeks`) : none}
+          {bench ? tr(`${bench.weeks}주 합계 ${bench.total}점`, `${bench.total} points over ${weeksEn(bench.weeks)}`) : none}
         </Row>
         <Row
           label={tr("이적 (이후 최대 3주, 와일드카드·프리 히트 제외)", "Transfers (next 3 weeks max, no wildcard or free hit)")}
@@ -179,13 +182,13 @@ export function SeasonLessons({ season }: { season: SeasonAnalysis }) {
               </>
             )}
         </Row>
-        {net && <Row label={tr("이적 누적 손익 (감점 포함)", "Transfer balance (hits included)")} note={tr(`결과가 기록된 ${net.weeks}주의 이적, 각각 최대 3주까지의 점수 기준`, `Transfers from ${net.weeks} recorded weeks, each followed for up to 3 weeks`)}>{tr(`${net.total > 0 ? "+" : ""}${net.total}점`, `${net.total > 0 ? "+" : ""}${net.total} pts`)}</Row>}
+        {net && <Row label={tr("이적 누적 손익 (감점 포함)", "Transfer balance (hits included)")} note={tr(`결과가 기록된 ${net.weeks}주의 이적, 각각 최대 3주까지의 점수 기준`, `Transfers from ${net.weeks} recorded ${net.weeks === 1 ? "week" : "weeks"}, each followed for up to 3 weeks`)}>{tr(`${net.total > 0 ? "+" : ""}${net.total}점`, `${net.total > 0 ? "+" : ""}${net.total} pts`)}</Row>}
         {missed && (
           <Row label={tr("자주 놓친 포지션", "Position you miss most")} note={tr("추정 가격으로 고른 후보 기준입니다.", "Based on candidates picked with estimated prices.")}>
-            {tr(`${positions[missed.type]} · ${missed.of}주 중 ${missed.weeks}주`, `${positions[missed.type]} · ${missed.weeks} of ${missed.of} weeks`)}
+            {tr(`${positions[missed.type]} · ${missed.of}주 중 ${missed.weeks}주`, `${positions[missed.type]} · ${missed.weeks} of ${weeksEn(missed.of)}`)}
           </Row>
         )}
-        <Row label={tr("감점", "Hits")}>{tr(`${hits.weeks}주 합계 ${hits.total}점`, `${hits.total} points over ${hits.weeks} weeks`)}</Row>
+        <Row label={tr("감점", "Hits")}>{tr(`${hits.weeks}주 합계 ${hits.total}점`, `${hits.total} points over ${weeksEn(hits.weeks)}`)}</Row>
       </dl>
       <Lessons
         title={tr("교훈", "Lessons")}
