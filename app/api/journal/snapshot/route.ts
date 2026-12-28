@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getBootstrapStatic, getEntryHistory, getEntryPicks, getEventLive, getFixtures } from "@/lib/fpl-client";
 import { parseBackfillParams } from "@/lib/journal/backfill-params";
-import { isValidCronSecret, runSnapshotBackfill, runSnapshotJob, type FplSource } from "@/lib/journal/service";
+import { isValidCronSecret, runMarketBackfill, runSnapshotBackfill, runSnapshotJob, type FplSource } from "@/lib/journal/service";
 import { requireStore } from "@/lib/journal/session";
 
 export const dynamic = "force-dynamic";
@@ -47,7 +47,14 @@ function createSource(): FplSource {
   catalog: async () => {
     const data = await getBootstrap();
     return {
-      players: data.elements.map((element) => ({ id: element.id, name: element.web_name, team: element.team, type: element.element_type })),
+      players: data.elements.map((element) => ({
+        id: element.id,
+        name: element.web_name,
+        team: element.team,
+        type: element.element_type,
+        price: element.now_cost,
+        costChangeEvent: element.cost_change_event
+      })),
       teams: data.teams.map((team) => ({ id: team.id, short: team.short_name }))
     };
   },
@@ -69,6 +76,8 @@ function createSource(): FplSource {
  *
  * `?mode=backfill` re-fills snapshots saved before issue #27 with the player ledger and results.
  * It is a dry run (reports only) unless `&write=1` is also given. Optional `&gws=1,2` and `&limit=N`.
+ *
+ * `?mode=market` adds the issue #111 `market` key to saved weeks, with the same switches (procedure in handover.md).
  */
 export async function POST(request: NextRequest) {
   if (!isValidCronSecret(request.headers.get("x-cron-secret"), process.env.JOURNAL_CRON_SECRET)) {
@@ -79,11 +88,13 @@ export async function POST(request: NextRequest) {
 
   try {
     const params = request.nextUrl.searchParams;
-    if (params.get("mode") === "backfill") {
+    const mode = params.get("mode");
+    if (mode === "backfill" || mode === "market") {
       // A bad gws/limit must stop the request: silently dropping it would widen a staged write to everything.
       const parsed = parseBackfillParams(params);
       if (!parsed.ok) return NextResponse.json({ error: "invalid_params", param: parsed.param }, { status: 400 });
-      return NextResponse.json(await runSnapshotBackfill(store, createSource(), parsed.options));
+      const run = mode === "market" ? runMarketBackfill : runSnapshotBackfill;
+      return NextResponse.json(await run(store, createSource(), parsed.options));
     }
     return NextResponse.json(await runSnapshotJob(store, createSource()));
   } catch {

@@ -2,6 +2,7 @@
  * Pure helpers for the weekly review journal (issue #21).
  * No DB or network here: the caller feeds in FPL public API data and stores the result.
  */
+import { buildMarket, type MarketCatalogPlayer, type SnapshotMarket } from "@/lib/journal/market";
 
 export type SnapshotEvent = {
   id: number;
@@ -10,6 +11,8 @@ export type SnapshotEvent = {
   /** FPL's gameweek average and highest score; absent on older callers. */
   average_entry_score?: number | null;
   highest_score?: number | null;
+  /** True for FPL's current gameweek. */
+  is_current?: boolean;
 };
 
 /**
@@ -47,6 +50,8 @@ type HistoryRow = {
   points_on_bench: number;
   /** The manager's rank for this gameweek alone (overall_rank is the running total). */
   rank?: number | null;
+  /** Money left after that week's deadline, tenths of a million. */
+  bank?: number;
 };
 
 type PickRow = { element: number; position: number; multiplier: number; isCaptain: boolean; isVice?: boolean };
@@ -74,7 +79,7 @@ export type SnapshotPlayer = {
 
 /** Everything build needs from bootstrap-static and event/{gw}/live, already reduced to plain data. */
 export type SnapshotDetail = {
-  players: Array<{ id: number; name: string; team: number; type: number }>;
+  players: MarketCatalogPlayer[];
   teams: Array<{ id: number; short: string }>;
   live: Array<{ id: number; points: number; minutes: number; explain: Array<{ fixture: number; stats: SnapshotStat[] }> }>;
   autoSubs: Array<{ in: number; out: number }>;
@@ -112,6 +117,8 @@ export type WeeklySnapshot = {
    * live ledger. Absent on older snapshots.
    */
   watch?: Array<{ id: number; name: string; points: number; minutes: number }>;
+  /** Issue #111: this week's scores and leading players outside the squad. Absent on older snapshots. */
+  market?: SnapshotMarket;
 };
 
 export type SnapshotFixture = {
@@ -133,6 +140,8 @@ export function buildWeeklySnapshot(input: {
   detail?: SnapshotDetail;
   /** Players of recent squads; those not picked this week are kept in `watch`. */
   watchIds?: number[];
+  /** Present: also store `market` (needs `detail` with prices). */
+  market?: { prior: Array<Record<string, number>>; current: boolean };
 }): WeeklySnapshot | null {
   const row = input.history.current.find((item) => item.event === input.gw);
   if (!row) return null;
@@ -185,9 +194,22 @@ export function buildWeeklySnapshot(input: {
     return picked.has(id) || !ledger ? [] : [{ id, name: catalog.get(id)?.name ?? `#${id}`, points: ledger.points, minutes: ledger.minutes }];
   });
 
+  const market = input.market
+    ? buildMarket({
+        squadIds: ordered.map((pick) => pick.element),
+        players: detail.players,
+        teams: detail.teams,
+        live: detail.live,
+        prior: input.market.prior,
+        current: input.market.current,
+        bank: row.bank
+      })
+    : undefined;
+
   return {
     ...base,
     ...(input.watchIds ? { watch } : {}),
+    ...(market ? { market } : {}),
     viceCaptain: ordered.find((pick) => pick.isVice)?.element ?? null,
     autoSubs: detail.autoSubs,
     gwRank: row.rank ?? null,
