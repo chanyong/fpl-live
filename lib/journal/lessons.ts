@@ -338,7 +338,7 @@ function candidatesFor(snapshot: WeeklySnapshot, byGw: Squads, facts: Facts): Ca
       [line("추정 가격", "est. price")],
       [
         advise("다음 이적 때 {position} 비교하기", `Compare ${en}s next move`, { position: ko }),
-        advise("{name} 다음 출전 확인하기", `Check ${known.name}'s minutes`, { name: known.name })
+        advise("그 선수 다음 출전 확인하기", "Check that player's minutes")
       ]
     );
   }
@@ -697,7 +697,7 @@ export function analyzeSeason(snapshots: WeeklySnapshot[]): SeasonAnalysis {
       const up = net.total > 0;
       const bought = line(`들인 선수 ${oneDecimal(inAverage)}`, `bought ${oneDecimal(inAverage)}`);
       const sold = compare ? line(`내보낸 선수 ${oneDecimal(outAverage)}`, `sold ${oneDecimal(outAverage)}`) : null;
-      const unit = up ? line(" (1명 1주 평균)", " (per player per week)") : line("", "");
+      const unit = line(" (1명 1주 평균)", " (per player per week)");
       tell(
         up ? "s-transfer-up" : "s-transfer-down",
         up ? "good" : "fix",

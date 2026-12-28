@@ -89,6 +89,14 @@ describe("lesson wording (issue #113)", () => {
     }
   });
 
+  it("spells out the unit on both transfer balances and keeps the name out of the fallback action", () => {
+    for (const lesson of [...found.get("s-transfer-up")!, ...found.get("s-transfer-down")!]) {
+      expect(flat(lesson.detail!.ko)).toContain("(1명 1주 평균)");
+      expect(flat(lesson.detail!.en)).toContain("(per player per week)");
+    }
+    for (const lesson of found.get("missed")!) expect(lesson.actions![1]).toEqual({ ko: "그 선수 다음 출전 확인하기", en: "Check that player's minutes" });
+  });
+
   it("shows at most two names and counts the rest", () => {
     const absent = [...found.get("noshow-sub")!, ...found.get("noshow-none")!];
     for (const lesson of absent) expect(lesson.detail!.ko.filter((piece) => typeof piece !== "string").length).toBeLessThanOrEqual(2);
@@ -119,11 +127,18 @@ describe("lesson layout (issue #113)", () => {
   const weeks = SEASONS[0];
   const byGw = byGwOf(weeks);
 
-  it("groups the season, then keeps the table closed behind a summary", () => {
+  it("orders the season by group, then keeps the table closed behind a summary", () => {
     const data = analyzeSeason(weeks);
     render(<SeasonLessons season={data} />);
     const groups = screen.queryAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
     expect(groups).toEqual([["good", "잘한 것"], ["fix", "살펴볼 것"]].filter(([group]) => data.lessons.some((lesson) => lesson.group === group)).map(([, title]) => title));
+    // One list, good first, each item tagged; CSS shows the group titles on phones and the tags from md.
+    const items = within(screen.getAllByRole("list")[0]).getAllByRole("listitem");
+    expect(items).toHaveLength(data.lessons.length);
+    const order = ["잘한 것", "살펴볼 것", "이번 주 기록"];
+    const tags = items.map((item) => item.querySelector("p")!.textContent!);
+    expect(tags).toEqual([...tags].sort((a, b) => order.indexOf(a) - order.indexOf(b)));
+    expect(screen.getAllByRole("list")[0].className).toContain(`md:grid-cols-${data.lessons.length}`);
     const summary = screen.getByText("계산한 숫자 보기");
     const details = summary.closest("details")!;
     expect(details.open).toBe(false);

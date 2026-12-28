@@ -37,13 +37,19 @@ function Pieces({ pieces }: { pieces: Piece[] }) {
   );
 }
 
-/** Conclusion, number, action; a part with nothing to say takes no line. */
-function LessonItem({ lesson, tag }: { lesson: Lesson; tag?: string }) {
+/** From md the lessons sit side by side, one column each. */
+const COLUMNS = ["", "", "md:grid-cols-2", "md:grid-cols-3", "md:grid-cols-4"];
+const lessonList = (count: number) => `divide-y divide-[var(--border)] md:grid md:gap-x-6 md:divide-y-0 ${COLUMNS[Math.min(count, 4)]}`;
+const ORDER: Lesson["group"][] = ["good", "fix", "info"];
+
+/** Conclusion, number, action; a part with nothing to say takes no line. `heading` is the phone's group title. */
+function LessonItem({ lesson, tag, tagClass = "", heading }: { lesson: Lesson; tag: string; tagClass?: string; heading?: string }) {
   const { tr } = useLocale();
   const { title, value, detail, marks, action } = lesson;
   return (
-    <li className="py-3">
-      {tag && <p className="text-caption font-semibold text-[var(--muted)]">{tag}</p>}
+    <li className="min-w-0 py-3">
+      {heading && <h3 className="-mt-3 mb-3 border-b border-[var(--text)] pt-3 text-title font-semibold md:hidden">{heading}</h3>}
+      <p className={`text-caption font-semibold text-[var(--muted)] ${tagClass}`}>{tag}</p>
       <p className="text-body-lg font-bold">{tr(title.ko, title.en)}</p>
       {value && <p className="text-score font-bold tabular-nums">{tr(value.ko, value.en)}</p>}
       {(detail || marks.length > 0) && (
@@ -139,7 +145,7 @@ export function WeekLessons({ analysis, benchPoints, transferCost, chip }: { ana
       {analysis.lessons.length === 0 ? (
         <p className="text-body-lg">{none}</p>
       ) : (
-        <ul className="divide-y divide-[var(--border)]">
+        <ul className={lessonList(analysis.lessons.length)}>
           {analysis.lessons.map((lesson) => (
             <LessonItem key={lesson.kind} lesson={lesson} tag={tr(...GROUPS[lesson.group])} />
           ))}
@@ -207,34 +213,23 @@ export function SeasonLessons({ season }: { season: SeasonAnalysis }) {
   const average = (value: number | null) => (value === null ? none : tr(`주당 평균 ${value}점`, `${value} a week`));
   const { captain, bench, ins, outs, hits, net, missed } = season;
   const positions = ["", tr("골키퍼", "Goalkeeper"), tr("수비수", "Defender"), tr("미드필더", "Midfielder"), tr("공격수", "Forward")];
+  const lessons = [...season.lessons].sort((a, b) => ORDER.indexOf(a.group) - ORDER.indexOf(b.group));
   const sold = outs.count < MIN_TRANSFERS ? tr("기록이 더 쌓이면 보여 줍니다", "shown once there is more record") : average(outs.perWeek);
 
   return (
     <section aria-label={tr("시즌 교훈", "Season lessons")} className="mt-6 border-y border-[var(--border)] py-4">
       <h2 className="text-title-lg font-semibold">{tr("시즌 교훈", "Season lessons")}</h2>
       <p className="text-meta text-[var(--muted)]">{tr(`저장된 ${season.weeks}주 기준`, `Based on ${season.weeks} saved ${season.weeks === 1 ? "week" : "weeks"}`)}</p>
-      <div className="mt-3 grid gap-x-6 md:grid-cols-2">
-        {(["good", "fix"] as const).map((group) => {
-          const lessons = season.lessons.filter((lesson) => lesson.group === group);
-          if (lessons.length === 0) return null;
-          return (
-            <div key={group}>
-              <h3 className="border-b border-[var(--text)] text-title font-semibold">{tr(...GROUPS[group])}</h3>
-              <ul className="divide-y divide-[var(--border)]">
-                {lessons.map((lesson) => (
-                  <LessonItem key={lesson.kind} lesson={lesson} />
-                ))}
-              </ul>
-            </div>
-          );
-        })}
-      </div>
-      <ul className="divide-y divide-[var(--border)] border-t border-[var(--border)] empty:hidden">
-        {season.lessons
-          .filter((lesson) => lesson.group === "info")
-          .map((lesson) => (
-            <LessonItem key={lesson.kind} lesson={lesson} />
-          ))}
+      <ul className={`mt-3 ${lessonList(lessons.length)}`}>
+        {lessons.map((lesson, index) => (
+          <LessonItem
+            key={lesson.kind}
+            lesson={lesson}
+            tag={tr(...GROUPS[lesson.group])}
+            tagClass="hidden md:block"
+            heading={lesson.group !== "info" && lessons[index - 1]?.group !== lesson.group ? tr(...GROUPS[lesson.group]) : undefined}
+          />
+        ))}
       </ul>
       <Numbers>
         <dl className="mt-2 grid gap-x-6 md:grid-cols-2">
