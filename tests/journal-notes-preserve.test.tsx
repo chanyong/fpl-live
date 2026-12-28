@@ -79,6 +79,11 @@ describe("saving the opinion keeps the earlier journal (issue #109)", () => {
     expect(document.querySelectorAll("#gw-3 textarea")).toHaveLength(1);
     expect(screen.getByText("예전에 적은 일지")).toBeTruthy();
     for (const text of ["old good", "old bad", "old plan", "old rule"]) expect(screen.getByText(text)).toBeTruthy();
+    // Small text links keep their look but have a 44px press area.
+    for (const name of ["로그아웃", "내 팀 보기 (스쿼드·추천)", "팀 바꾸기"]) {
+      const element = screen.getByText(name).closest("a,button")!;
+      expect(element.className).toContain("min-h-11");
+    }
     // Old snapshot without player detail: says so instead of guessing.
     expect(screen.getAllByText(/기록에 없음/).length).toBeGreaterThan(0);
     expect(screen.getByText("아직 자료가 적음")).toBeTruthy();

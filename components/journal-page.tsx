@@ -535,7 +535,7 @@ function Journal({ entries, focusGw, onLogout, onReload }: { entries: Entries; f
     <section className="mt-8">
       <div className="flex items-center justify-between gap-3 text-body">
         <span className="min-w-0 break-all">{entries.email}</span>
-        <button type="button" onClick={logout} className="shrink-0 font-semibold text-[var(--accent)] underline">
+        <button type="button" onClick={logout} className="-my-[11px] inline-flex min-h-11 items-center shrink-0 font-semibold text-[var(--accent)] underline">
           {tr("로그아웃", "Log out")}
         </button>
       </div>

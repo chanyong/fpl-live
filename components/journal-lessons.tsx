@@ -104,7 +104,7 @@ export function SeasonLessons({ season }: { season: SeasonAnalysis }) {
       <h2 className="text-title-lg font-semibold">{tr("시즌 교훈", "Season lessons")}</h2>
       <p className="text-meta text-[var(--muted)]">{tr(`저장된 ${season.weeks}주 기준`, `Based on ${season.weeks} saved weeks`)}</p>
       <dl className="mt-2 grid gap-x-6 md:grid-cols-2">
-        <Row label={tr("주장", "Captain")}>
+        <Row label={tr("주장 (주장 미출전 주 제외)", "Captain (weeks he did not play excluded)")}>
           {captain
             ? tr(`${captain.weeks}주 중 ${captain.topWeeks}주 팀 안 최고 · 평균 차이 ${captain.averageGap}점`, `Top of squad in ${captain.topWeeks} of ${captain.weeks} weeks · average gap ${captain.averageGap}`)
             : none}

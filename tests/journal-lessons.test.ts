@@ -171,6 +171,16 @@ describe("review follow-ups", () => {
     const result = analyzeWeek(current, map([current]));
     expect(result.captain).toMatchObject({ name: "Fake7", vice: true, gap: 0 });
     expect(result.lessons.some((line) => line.ko.includes("고른 기준"))).toBe(false);
+    expect(result.lessons[0].ko).toContain("부주장 점수가 두 배로");
+  });
+
+  it("does not say a player beat the captain when the vice-captain stood in, and leaves the week out of the season captain numbers", () => {
+    const players = squad(IDS, { 9: 20 }).map((player) => (player.id === 6 ? { ...player, multiplier: 0, points: 0 } : player.id === 7 ? { ...player, multiplier: 3 } : player));
+    const stood = week(1, { players, chip: "3xc" });
+    const lessons = analyzeWeek(stood, map([stood])).lessons;
+    expect(lessons.map((line) => line.ko).join(" ")).not.toContain("주장보다");
+    expect(lessons.some((line) => line.ko.includes("세 배로") && line.en.includes("tripled"))).toBe(true);
+    expect(analyzeSeason([stood, week(2)]).captain).toMatchObject({ weeks: 1 });
   });
 
   it("reads saved squads only when a week is built, and omits watch when that read fails", async () => {

@@ -99,12 +99,19 @@ function weekLessons(snapshot: WeeklySnapshot, week: Omit<WeekAnalysis, "lessons
       en: `${snapshot.benchPoints} points stayed on the bench. Check minutes and opponents once more before the deadline.`
     });
   }
-  if (week.captain && week.captain.gap >= 8) {
+  if (week.captain?.vice) {
+    // The squad's top scorer is compared with the vice-captain here, so say what happened instead of "your captain".
+    const [ko, en] = snapshot.chip === "3xc" ? ["세 배", "tripled"] : ["두 배", "doubled"];
+    lines.push({
+      ko: `주장이 출전하지 않아 부주장 점수가 ${ko}로 계산됐습니다. 마감 전에 주장의 출전 가능성을 확인해 보세요.`,
+      en: `Your captain did not play, so the vice-captain's points were ${en}. Check your captain is likely to play before the deadline.`
+    });
+  } else if (week.captain && week.captain.gap >= 8) {
     lines.push({
       ko: `주장보다 ${week.captain.gap}점 높은 선수가 팀에 있었습니다. 한 주 결과만으로는 선택을 평가하기 어려우니 여러 주의 흐름을 보세요.`,
       en: `A squad player outscored your captain by ${week.captain.gap}. One week cannot judge the choice; watch the trend.`
     });
-  } else if (week.captain && week.captain.gap === 0 && week.captain.points > 0 && !week.captain.vice) {
+  } else if (week.captain && week.captain.gap === 0 && week.captain.points > 0) {
     lines.push({
       ko: "주장이 팀 안 최고 점수였습니다. 고른 기준을 적어 두면 다음에도 쓸 수 있습니다.",
       en: "Your captain was the top scorer in the squad. Note why you picked him so you can reuse it."
@@ -177,7 +184,8 @@ export type SeasonAnalysis = {
 
 export function analyzeSeason(snapshots: WeeklySnapshot[]): SeasonAnalysis {
   const byGw = new Map(snapshots.map((snapshot) => [snapshot.gw, snapshot]));
-  const captains = snapshots.map(captainOf).filter((captain) => captain !== null);
+  // Weeks the vice-captain stood in say nothing about how the captain was picked.
+  const captains = snapshots.map(captainOf).filter((captain) => captain !== null && !captain.vice) as Array<NonNullable<WeekAnalysis["captain"]>>;
   const benchWeeks = snapshots.filter((snapshot) => snapshot.chip !== "bboost");
   const ins: Followed = { players: 0, weeks: 0, points: 0, seen: [] };
   const outs: Followed = { players: 0, weeks: 0, points: 0, seen: [] };
