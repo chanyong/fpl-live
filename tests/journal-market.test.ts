@@ -178,7 +178,11 @@ describe("varied lessons", () => {
 
   it("gives one to four lessons and does not tell the same kind two weeks running", () => {
     const first = weeks.map((item) => analyzeWeek(item, byGw).lessons.map((lesson) => lesson.kind));
-    for (const kinds of first) expect(kinds.length >= 1 && kinds.length <= 4).toBe(true);
+    // Only the big-week line, which leaves the average out, may stand alone.
+    for (const kinds of first) {
+      expect(kinds.length).toBeGreaterThanOrEqual(kinds.includes("good") ? 1 : 2);
+      expect(kinds.length).toBeLessThanOrEqual(4);
+    }
     // The same situation every week must not read the same every week.
     for (let index = 1; index < first.length; index += 1) {
       expect(first[index].filter((kind) => first[index - 1].includes(kind)).length).toBeLessThan(first[index].length);

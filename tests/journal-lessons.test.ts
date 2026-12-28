@@ -172,7 +172,7 @@ describe("review follow-ups", () => {
     const result = analyzeWeek(current, map([current]));
     expect(result.captain).toMatchObject({ name: "Fake7", vice: true, gap: 0 });
     expect(result.lessons.map((lesson) => lesson.kind)).not.toContain("captain-top");
-    expect(result.lessons[0]).toMatchObject({ kind: "captain-vice", value: { ko: "12점 ×2" } });
+    expect(result.lessons[0]).toMatchObject({ kind: "captain-vice", title: { en: "Vice-captain stepped in" }, value: { ko: "12점 ×2", en: "12 ×2" } });
   });
 
   it("does not say a player beat the captain when the vice-captain stood in, and leaves the week out of the season captain numbers", () => {
@@ -180,7 +180,7 @@ describe("review follow-ups", () => {
     const stood = week(1, { players, chip: "3xc" });
     const lessons = analyzeWeek(stood, map([stood])).lessons;
     expect(lessons.map((lesson) => lesson.kind)).not.toContain("captain-gap");
-    expect(lessons.some((lesson) => lesson.value?.ko === "20점 ×3" || lesson.value?.ko === "2점 ×3")).toBe(true);
+    expect(lessons.find((lesson) => lesson.kind === "captain-vice")).toMatchObject({ title: { en: "Vice-captain stepped in" }, value: { ko: "2점 ×3", en: "2 ×3" } });
     expect(analyzeSeason([stood, week(2)]).captain).toMatchObject({ weeks: 1 });
   });
 

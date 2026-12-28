@@ -41,6 +41,8 @@ function Pieces({ pieces }: { pieces: Piece[] }) {
 const COLUMNS = ["", "", "md:grid-cols-2", "md:grid-cols-3", "md:grid-cols-4"];
 const lessonList = (count: number) => `divide-y divide-[var(--border)] md:grid md:gap-x-6 md:divide-y-0 ${COLUMNS[Math.min(count, 4)]}`;
 const ORDER: Lesson["group"][] = ["good", "fix", "info"];
+/** In the season card "this week" would be wrong for the plain record. */
+const SEASON_GROUPS: typeof GROUPS = { ...GROUPS, info: ["시즌 기록", "This season"] };
 
 /** Conclusion, number, action; a part with nothing to say takes no line. `heading` is the phone's group title. */
 function LessonItem({ lesson, tag, tagClass = "", heading }: { lesson: Lesson; tag: string; tagClass?: string; heading?: string }) {
@@ -225,9 +227,9 @@ export function SeasonLessons({ season }: { season: SeasonAnalysis }) {
           <LessonItem
             key={lesson.kind}
             lesson={lesson}
-            tag={tr(...GROUPS[lesson.group])}
+            tag={tr(...SEASON_GROUPS[lesson.group])}
             tagClass="hidden md:block"
-            heading={lesson.group !== "info" && lessons[index - 1]?.group !== lesson.group ? tr(...GROUPS[lesson.group]) : undefined}
+            heading={lessons[index - 1]?.group !== lesson.group ? tr(...SEASON_GROUPS[lesson.group]) : undefined}
           />
         ))}
       </ul>

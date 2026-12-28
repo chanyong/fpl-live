@@ -63,6 +63,17 @@ const SEASON_KINDS = ["s-bench", "s-captain-close", "s-captain-gap", "s-missed",
 /** Six made-up bought players with records but no week before them to net against. */
 const quietSeason = (weeks: number) => season(1).slice(0, weeks).map((week) => ({ ...week, players: undefined, market: undefined, benchPoints: 0 }));
 
+/** Eight weeks of one new signing each with no record of the player sold, so nothing can be netted; the captain trails too. */
+const unnetted = () =>
+  season(1).slice(0, 8).map((week, index) => {
+    const ids = Array.from({ length: 15 }, (_, slot) => (slot === 8 ? 20 + index : slot + 1));
+    const players: SnapshotPlayer[] = ids.map((id, slot) => ({
+      id, name: `Fake${id}`, team: "-", type: TYPES[slot], slot: slot + 1, multiplier: slot === 5 ? 2 : slot < 11 ? 1 : 0,
+      isCaptain: slot === 5, isVice: slot === 6, points: slot === 1 ? 12 : 3, minutes: 90, fixtures: []
+    }));
+    return { ...week, chip: null, transferCost: 0, benchPoints: 12, starters: ids.slice(0, 11), bench: ids.slice(11), players, market: undefined, watch: undefined };
+  });
+
 describe("lesson wording (issue #113)", () => {
   const found = new Map<string, Array<Lesson & { actions?: Array<{ ko: string; en: string }> }>>();
   const keep = (lesson: Lesson) => found.set(lesson.kind, [...(found.get(lesson.kind) ?? []), lesson]);
@@ -73,20 +84,28 @@ describe("lesson wording (issue #113)", () => {
   }
   analyzeSeason(quietSeason(8)).lessons.forEach(keep);
   analyzeSeason(quietSeason(1)).lessons.forEach(keep);
+  analyzeSeason(unnetted()).lessons.forEach(keep);
 
-  it("reaches every week kind and every season kind the data can make", () => {
-    // s-transfer-noNet needs bought players with records and no netted week; a saved record cannot produce it.
-    expect([...found.keys()].sort()).toEqual([...WEEK_KINDS, ...SEASON_KINDS.filter((kind) => kind !== "s-transfer-noNet")].sort());
+  it("reaches every week kind and every season kind", () => {
+    // s-transfer-noNet: the bought players have records, the sold ones none, so no week can be netted.
+    expect([...found.keys()].sort()).toEqual([...WEEK_KINDS, ...SEASON_KINDS].sort());
   });
 
+  // Collected first and asserted once: an expect per lesson is slow enough to time out under a full run.
   it("keeps conclusions short and free of player names, with no lecturing endings", () => {
-    for (const lesson of [...found.values()].flat()) {
-      expect(lesson.title.ko.length, lesson.title.ko).toBeLessThanOrEqual(16);
-      expect(lesson.title.en.length, lesson.title.en).toBeLessThanOrEqual(32);
-      expect(`${lesson.title.ko} ${lesson.title.en}`).not.toMatch(/Fake/);
-      const all = [said(lesson), ...(lesson.actions ?? []).map((action) => action.ko)].join(" ");
-      expect(all).not.toMatch(/해 보세요|보세요|이었습니다|습니다|undefined|null|NaN|\{/);
-    }
+    const broken = [...found.values()].flat().flatMap((lesson) => {
+      const actions = lesson.actions ?? [];
+      const korean = [said(lesson), ...actions.map((action) => action.ko)].join(" ");
+      const english = [said(lesson, "en"), ...actions.map((action) => action.en)].join(" ");
+      const bad =
+        lesson.title.ko.length > 16 ||
+        lesson.title.en.length > (lesson.kind.startsWith("club-") ? 36 : 32) ||
+        /Fake/.test(`${lesson.title.ko} ${lesson.title.en}`) ||
+        /해 보세요|보세요|이었습니다|습니다|undefined|null|NaN|\{/.test(korean) ||
+        /please|try to|you should|mistake|wrong|undefined|null|NaN|\{/i.test(english);
+      return bad ? [`${korean} / ${english}`] : [];
+    });
+    expect(broken).toEqual([]);
   });
 
   it("spells out the unit on both transfer balances and keeps the name out of the fallback action", () => {
@@ -95,6 +114,18 @@ describe("lesson wording (issue #113)", () => {
       expect(flat(lesson.detail!.en)).toContain("(per player per week)");
     }
     for (const lesson of found.get("missed")!) expect(lesson.actions![1]).toEqual({ ko: "그 선수 다음 출전 확인하기", en: "Check that player's minutes" });
+  });
+
+  it("states only the total for a club and counts the sold players", () => {
+    for (const lesson of found.get("club-good")!) expect(`${lesson.title.ko} | ${lesson.title.en}`).toMatch(/^한 팀 (\d)명 합계가 높음 \| \1 players from one club: high total$/);
+    for (const lesson of found.get("club-low")!) expect(`${lesson.title.ko} | ${lesson.title.en}`).toMatch(/^한 팀 (\d)명 합계가 낮음 \| \1 players from one club: low total$/);
+    const followups = [...found.get("followup-up")!, ...found.get("followup-down")!].map((lesson) => lesson.detail!.en);
+    for (const detail of followups) {
+      const many = detail.some((piece) => typeof piece !== "string" && /more/.test(piece.post ?? "")) || detail.filter((piece) => typeof piece !== "string").length > 1;
+      if (many) expect(flat(detail)).toContain("v players sold");
+    }
+    expect(followups.some((detail) => flat(detail).endsWith("v player sold"))).toBe(true);
+    expect(followups.some((detail) => flat(detail).endsWith("v players sold"))).toBe(true);
   });
 
   it("shows at most two names and counts the rest", () => {
@@ -131,11 +162,11 @@ describe("lesson layout (issue #113)", () => {
     const data = analyzeSeason(weeks);
     render(<SeasonLessons season={data} />);
     const groups = screen.queryAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
-    expect(groups).toEqual([["good", "잘한 것"], ["fix", "살펴볼 것"]].filter(([group]) => data.lessons.some((lesson) => lesson.group === group)).map(([, title]) => title));
+    expect(groups).toEqual([["good", "잘한 것"], ["fix", "살펴볼 것"], ["info", "시즌 기록"]].filter(([group]) => data.lessons.some((lesson) => lesson.group === group)).map(([, title]) => title));
     // One list, good first, each item tagged; CSS shows the group titles on phones and the tags from md.
     const items = within(screen.getAllByRole("list")[0]).getAllByRole("listitem");
     expect(items).toHaveLength(data.lessons.length);
-    const order = ["잘한 것", "살펴볼 것", "이번 주 기록"];
+    const order = ["잘한 것", "살펴볼 것", "시즌 기록"];
     const tags = items.map((item) => item.querySelector("p")!.textContent!);
     expect(tags).toEqual([...tags].sort((a, b) => order.indexOf(a) - order.indexOf(b)));
     expect(screen.getAllByRole("list")[0].className).toContain(`md:grid-cols-${data.lessons.length}`);
@@ -144,6 +175,19 @@ describe("lesson layout (issue #113)", () => {
     expect(details.open).toBe(false);
     expect(summary.tagName).toBe("SUMMARY");
     expect(lessonText(details)).toContain("주장 (주장 미출전 주 제외)");
+  });
+
+  it("gives the plain record its own group title and tag when mixed with good or worth-a-look", () => {
+    const real = analyzeSeason(unnetted());
+    const fix = real.lessons.find((lesson) => lesson.group === "fix")!;
+    const info = real.lessons.find((lesson) => lesson.kind === "s-transfer-noNet")!;
+    const good = analyzeSeason(SEASONS.find((item) => analyzeSeason(item).lessons.some((lesson) => lesson.group === "good"))!).lessons.find((lesson) => lesson.group === "good")!;
+    render(<SeasonLessons season={{ ...real, lessons: [info, fix, good] }} />);
+    expect(screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(["잘한 것", "살펴볼 것", "시즌 기록"]);
+    const items = within(screen.getAllByRole("list")[0]).getAllByRole("listitem");
+    expect(items.map((item) => within(item).getByRole("heading", { level: 3 }).textContent)).toEqual(["잘한 것", "살펴볼 것", "시즌 기록"]);
+    expect(lessonText(items[2])).toContain(info.title.ko);
+    expect(screen.queryByText("이번 주 기록")).toBeNull();
   });
 
   it("tags each week lesson, puts it above the table and drops an empty action line", () => {

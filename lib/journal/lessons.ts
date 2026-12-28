@@ -316,7 +316,7 @@ function candidatesFor(snapshot: WeeklySnapshot, byGw: Squads, facts: Facts): Ca
             ? (["followup-down", "info", line("3주 지난 이적은 손해", "Three weeks on: behind")] as const)
             : (["followup-even", "info", line("3주 지난 이적은 본전", "Three weeks on: even")] as const);
       const names = people(swapped.ins.map((id) => nameOf(id, earlier)), line(`GW${earlier.gw} `, `GW${earlier.gw} `), net === 0 ? line("", "") : line(",", ""));
-      const against = text("내보낸 선수 대비", "v player sold");
+      const against = text("내보낸 선수 대비", swapped.outs.length >= 2 ? "v players sold" : "v player sold");
       add("followup", 52, kind, group, title, change(net), net === 0 ? names : both(names, against), [hitsOff]);
     }
   }
@@ -430,16 +430,15 @@ function candidatesFor(snapshot: WeeklySnapshot, byGw: Squads, facts: Facts): Ca
     if (members.length < 3) continue;
     const sum = total(members);
     const count = members.length;
-    const trio = count === 3 ? "trio" : count === 4 ? "four" : `${count}`;
     const detail = text(`${club} ${count}명 합계`, `${count} ${club} players`);
     if (sum >= 20 && sum >= count * 6 && sum >= total(starters) * 0.4) {
-      add("club", 34, "club-good", "good", line(`같은 팀 ${count}명이 활약`, `Your club ${trio} delivered`), points(sum), detail, [], [
+      add("club", 34, "club-good", "good", line(`한 팀 ${count}명 합계가 높음`, `${count} players from one club: high total`), points(sum), detail, [], [
         advise("{club} 다음 상대 보기", `Check ${club}'s next fixture`, { club })
       ]);
       break;
     }
     if (sum <= count * 2) {
-      add("club", 36, "club-low", "info", line(`같은 팀 ${count}명이 동반 부진`, `Your club ${trio} blanked`), points(sum), detail, [], [
+      add("club", 36, "club-low", "info", line(`한 팀 ${count}명 합계가 낮음`, `${count} players from one club: low total`), points(sum), detail, [], [
         advise("{club} 다음 일정 보고 분산 검토하기", `Check ${club}'s run; spread out?`, { club })
       ]);
       break;
