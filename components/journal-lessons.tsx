@@ -3,7 +3,9 @@
 import type { ReactNode } from "react";
 import { StepHeading } from "@/components/journal-pitch";
 import { useLocale } from "@/components/locale-provider";
-import { MIN_TRANSFERS, type Line, type SeasonAnalysis, type WeekAnalysis } from "@/lib/journal/lessons";
+import { MIN_TRANSFERS, type Line, type Missed, type MissedWeek, type SeasonAnalysis, type WeekAnalysis } from "@/lib/journal/lessons";
+
+const POSITION: Record<number, string> = { 1: "GKP", 2: "DEF", 3: "MID", 4: "FWD" };
 
 function Row({ label, children, note }: { label: string; children: ReactNode; note?: string }) {
   return (
@@ -33,12 +35,50 @@ function Lessons({ title, lines, empty }: { title: string; lines: Line[]; empty:
   );
 }
 
+function MissedRow({ missed }: { missed: MissedWeek | null }) {
+  const { tr } = useLocale();
+  const label = tr("놓친 고득점 선수", "High scorers you could have had");
+  if (!missed) return <Row label={label}>{tr("기록에 없음", "Not in the record")}</Row>;
+  const item = (player: Missed) => (
+    <li key={player.name + player.team}>
+      {tr(
+        `${player.name} (${POSITION[player.type]} ${player.team}) ${player.points}점${player.prior === null ? "" : ` · 직전 ${missed.hotWeeks}주 ${player.prior}점`} · £${(player.price / 10).toFixed(1)}m · ${player.out}(${player.outPoints}점) 대신`,
+        `${player.name} (${POSITION[player.type]} ${player.team}) ${player.points} pts${player.prior === null ? "" : ` · ${player.prior} over the previous ${missed.hotWeeks}`} · £${(player.price / 10).toFixed(1)}m · for ${player.out} (${player.outPoints})`
+      )}
+    </li>
+  );
+  const groups: Array<[string, Missed[]]> = [
+    [tr("마감 전에도 점수가 좋았던 선수", "Already scoring before the deadline"), missed.known],
+    [tr("결과로만 알 수 있었던 깜짝 고득점", "Surprises only the result showed"), missed.surprise],
+    [tr("이번 주 고득점 (직전 자료가 적어 구분하지 않음)", "This week's high scorers (too little earlier data to sort them)"), missed.plain]
+  ];
+  const shown = groups.filter(([, players]) => players.length > 0);
+  const price =
+    missed.priceAt === "deadline"
+      ? tr("가격은 저장할 때 계산한 추정값입니다.", "Prices are estimates worked out when the week was saved.")
+      : tr("그때 가격 자료가 없어 지금 가격으로 추정했습니다.", "Prices from that week are not on record; today's prices are used as an estimate.");
+  const bank = missed.bankKnown ? "" : tr(" 남은 예산은 기록에 없어 0으로 봤습니다.", " Money in the bank is not on record and counted as zero.");
+  return (
+    <Row label={label} note={shown.length ? price + bank + tr(" 실제 판매가는 다를 수 있습니다.", " Your real selling price may differ.") : undefined}>
+      {shown.length === 0
+        ? tr("조건(같은 포지션·가격·한 팀 3명)에 맞는 선수 없음", "None fits (same position, price, three per club)")
+        : shown.map(([title, players]) => (
+            <div key={title}>
+              <span className="text-meta font-semibold">{title}</span>
+              <ul>{players.map(item)}</ul>
+            </div>
+          ))}
+    </Row>
+  );
+}
+
 export function WeekLessons({ analysis, benchPoints, transferCost, chip }: { analysis: WeekAnalysis; benchPoints: number; transferCost: number; chip: string | null }) {
   const { tr } = useLocale();
   const none = tr("기록에 없음", "Not in the record");
   const named = (items: Array<{ name: string; points: number | null }>) =>
     items.map((item) => `${item.name} ${item.points === null ? none : tr(`${item.points}점`, `${item.points} pts`)}`).join(", ");
-  const { vsAverage, captain, autoSubs, best, transfers } = analysis;
+  const { vsAverage, captain, autoSubs, best, transfers, transferResult, missed } = analysis;
+  const signed = (value: number) => `${value > 0 ? "+" : ""}${value}`;
   const chips: Record<string, [string, string]> = {
     "3xc": ["트리플 캡틴", "Triple Captain"],
     bboost: ["벤치 부스트", "Bench Boost"],
@@ -76,7 +116,19 @@ export function WeekLessons({ analysis, benchPoints, transferCost, chip }: { ana
         >
           {best ? tr(`${best.points}점 (${best.formation}) · 실제와 ${best.diff}점 차이`, `${best.points} pts (${best.formation}) · ${best.diff} more than yours`) : none}
         </Row>
-        <Row label={tr("이적과 감점", "Transfers and hit")}>
+        <Row
+          label={tr("이적 결과", "Transfer results")}
+          note={
+            transferResult
+              ? (transferResult.chip ? tr("칩 주라 평소 이적과 따로 봅니다. ", "A chip week, kept apart from ordinary transfers. ") : "") +
+                tr(
+                  `이번 주 ${transferResult.inPoints}점 대 ${transferResult.outPoints}점, 감점 반영 ${signed(transferResult.net)}점`,
+                  `This week ${transferResult.inPoints} v ${transferResult.outPoints}, ${signed(transferResult.net)} after hits`
+                ) +
+                (transferResult.later ? tr(` · ${transferResult.later.weeks}주 누적 ${signed(transferResult.later.net)}점`, ` · ${signed(transferResult.later.net)} over ${transferResult.later.weeks} weeks`) : "")
+              : undefined
+          }
+        >
           {transfers === null
             ? none
             : transfers.ins.length === 0
@@ -85,6 +137,7 @@ export function WeekLessons({ analysis, benchPoints, transferCost, chip }: { ana
           {" · "}
           {transferCost > 0 ? tr(`감점 -${transferCost}점`, `hit -${transferCost}`) : tr("감점 없음", "no hit")}
         </Row>
+        <MissedRow missed={missed} />
         <Row label={tr("칩", "Chip")}>{chip ? tr(...(chips[chip] ?? [chip, chip])) : tr("사용 안 함", "None")}</Row>
       </dl>
       <Lessons title={tr("이번 주 교훈", "This week's lesson")} lines={analysis.lessons} empty={none} />
@@ -96,7 +149,8 @@ export function SeasonLessons({ season }: { season: SeasonAnalysis }) {
   const { tr } = useLocale();
   const none = tr("기록에 없음", "Not in the record");
   const average = (value: number | null) => (value === null ? none : tr(`주당 평균 ${value}점`, `${value} a week`));
-  const { captain, bench, ins, outs, hits } = season;
+  const { captain, bench, ins, outs, hits, net, missed } = season;
+  const positions = ["", tr("골키퍼", "Goalkeeper"), tr("수비수", "Defender"), tr("미드필더", "Midfielder"), tr("공격수", "Forward")];
   const sold = outs.count < MIN_TRANSFERS ? tr("기록이 더 쌓이면 보여 줍니다", "shown once there is more record") : average(outs.perWeek);
 
   return (
@@ -125,6 +179,12 @@ export function SeasonLessons({ season }: { season: SeasonAnalysis }) {
               </>
             )}
         </Row>
+        {net && <Row label={tr("이적 누적 손익 (감점 포함)", "Transfer balance (hits included)")}>{tr(`${net.total > 0 ? "+" : ""}${net.total}점`, `${net.total > 0 ? "+" : ""}${net.total} pts`)}</Row>}
+        {missed && (
+          <Row label={tr("자주 놓친 포지션", "Position you miss most")}>
+            {tr(`${positions[missed.type]} · ${missed.of}주 중 ${missed.weeks}주`, `${positions[missed.type]} · ${missed.weeks} of ${missed.of} weeks`)}
+          </Row>
+        )}
         <Row label={tr("감점", "Hits")}>{tr(`${hits.weeks}주 합계 ${hits.total}점`, `${hits.total} points over ${hits.weeks} weeks`)}</Row>
       </dl>
       <Lessons
