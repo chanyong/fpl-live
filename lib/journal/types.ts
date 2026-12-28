@@ -28,13 +28,15 @@ export const resetPasswordSchema = z.object({
 const text = z.string().max(4000);
 export const notesSchema = z.object({
   gw: z.coerce.number().int().min(1).max(38),
-  review: text.default(""),
-  good: text.default(""),
-  bad: text.default(""),
-  plan: text.default(""),
-  principles: text.default("")
+  review: text.optional(),
+  good: text.optional(),
+  bad: text.optional(),
+  plan: text.optional(),
+  principles: text.optional()
 });
-export type JournalNotes = z.infer<typeof notesSchema>;
+/** A save may carry only some columns; the store updates just those. */
+export type JournalNotesPatch = z.infer<typeof notesSchema>;
+export type JournalNotes = Required<JournalNotesPatch>;
 
 export type JournalUser = { id: string; email: string };
 
@@ -84,5 +86,5 @@ export interface JournalStore {
   /** keepSavedAt: leave the row's saved_at as it was (backfill only; a normal save stamps the time). */
   saveSnapshot(userId: string, gw: number, snapshot: unknown, options?: { keepSavedAt?: boolean }): Promise<void>;
   listNotes(userId: string, accessToken: string): Promise<JournalNotes[]>;
-  saveNotes(userId: string, accessToken: string, notes: JournalNotes): Promise<void>;
+  saveNotes(userId: string, accessToken: string, notes: JournalNotesPatch): Promise<void>;
 }

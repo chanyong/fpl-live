@@ -174,6 +174,7 @@ describe("input schemas", () => {
   it("limits gameweek and note length", () => {
     expect(notesSchema.safeParse({ gw: 39 }).success).toBe(false);
     expect(notesSchema.safeParse({ gw: 1, review: "x".repeat(4001) }).success).toBe(false);
-    expect(notesSchema.parse({ gw: 3 })).toMatchObject({ gw: 3, review: "", plan: "" });
+    // Columns that are not sent stay absent, so a save cannot blank them (issue #109).
+    expect(notesSchema.parse({ gw: 3 })).toEqual({ gw: 3 });
   });
 });
