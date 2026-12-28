@@ -87,6 +87,8 @@ describe("season lessons", () => {
     const season = analyzeSeason(weeks);
     // Six buys count two weeks (2 then 3 after being sold), the last one only its own week: 32 / 13.
     expect(season.ins).toEqual({ count: 7, perWeek: 2.5 });
+    expect(season.outs.samePeriod).toBe(false);
+    expect(season.lessons[0].ko).not.toContain("내보낸 선수는");
     expect(season.outs.perWeek).toBe(3);
     expect(season.hits).toEqual({ total: 32, weeks: 8 });
     expect(season.lessons).toHaveLength(3);
@@ -100,7 +102,7 @@ describe("snapshot job keeps dropped players' points", () => {
     const store = {
       listProfiles: async () => [{ userId: "u1", teamId: 111 }],
       savedGws: async () => saved.map((row) => row.gw),
-      snapshotsOf: async () => saved,
+      squadsOf: async () => saved.map((row) => ({ gw: row.gw, starters: row.snapshot.starters, bench: row.snapshot.bench })),
       saveSnapshot: async (_user: string, gw: number, snapshot: unknown) => {
         saved.push({ gw, snapshot: snapshot as WeeklySnapshot });
       }
@@ -127,5 +129,78 @@ describe("snapshot job keeps dropped players' points", () => {
     // GW3 also follows the player dropped a week earlier.
     expect(saved[2].snapshot.watch!.map((item) => item.id).sort((a, b) => a - b)).toEqual([9, 10]);
     expect([history.mock.calls.length, picks.mock.calls.length, live.mock.calls.length]).toEqual([1, 2, 2]);
+  });
+});
+
+describe("review follow-ups", () => {
+  const bought = (count: number, gwOfRecord: (index: number) => boolean) =>
+    Array.from({ length: count + 1 }, (_, index) => {
+      const ids = IDS.map((id) => (id === 9 && index ? 100 + index : id));
+      const players = squad(ids).map((player) => (player.id >= 100 && !gwOfRecord(index) ? { ...player, id: -1 } : player));
+      return week(index + 1, { ids, players });
+    });
+
+  it("waits for enough players with recorded points, not just enough transfers", () => {
+    const season = analyzeSeason(bought(7, (index) => index <= 3));
+    expect(season.ins.count).toBe(7);
+    expect(season.lessons.some((line) => line.ko.includes("들인 선수는"))).toBe(false);
+  });
+
+  it("compares bought and sold only over the same recorded weeks", () => {
+    const weeks = Array.from({ length: 8 }, (_, index) => {
+      const ids = IDS.map((id) => (id === 9 ? 100 + index : id));
+      // Every earlier occupant of the slot keeps being recorded.
+      const watch = Array.from({ length: index }, (_, back) => ({ id: 100 + back, name: "gone", points: 3, minutes: 90 }));
+      return week(index + 1, { ids, watch });
+    });
+    const season = analyzeSeason(weeks);
+    expect(season.outs.samePeriod).toBe(true);
+    expect(season.lessons[0].ko).toContain("내보낸 선수는 3점");
+  });
+
+  it("says level with the average instead of 0 above it", () => {
+    const level = week(1, { points: 45, benchPoints: 0, scores: { 2: 5 } });
+    const [line] = analyzeWeek(level, map([level])).lessons;
+    expect(line.ko).toContain("평균과 같았습니다");
+    expect(`${line.ko} ${line.en}`).not.toMatch(/0점 높|0 above/);
+  });
+
+  it("marks a vice-captain stand-in and does not praise the pick", () => {
+    const players = squad(IDS, { 7: 12 }).map((player) => (player.id === 6 ? { ...player, multiplier: 0, points: 0 } : player.id === 7 ? { ...player, multiplier: 2 } : player));
+    const current = week(1, { players, benchPoints: 0 });
+    const result = analyzeWeek(current, map([current]));
+    expect(result.captain).toMatchObject({ name: "Fake7", vice: true, gap: 0 });
+    expect(result.lessons.some((line) => line.ko.includes("고른 기준"))).toBe(false);
+  });
+
+  it("reads saved squads only when a week is built, and omits watch when that read fails", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const saved: WeeklySnapshot[] = [];
+    const squadsOf = vi.fn(async () => {
+      throw new Error("read failed");
+    });
+    const store = {
+      listProfiles: async () => [{ userId: "u1", teamId: 111 }],
+      savedGws: async () => [],
+      squadsOf,
+      saveSnapshot: async (_user: string, _gw: number, snapshot: unknown) => {
+        saved.push(snapshot as WeeklySnapshot);
+      }
+    } as unknown as JournalStore;
+    const row = { event: 2, points: 1, total_points: 1, overall_rank: 1, event_transfers: 0, event_transfers_cost: 0, points_on_bench: 0 };
+    const fpl = (rows: (typeof row)[]): FplSource => ({
+      events: async () => [{ id: 2, finished: true }],
+      history: async () => ({ current: rows, chips: [] }),
+      picks: async () => ({ picks: [{ element: 1, position: 1, multiplier: 2, isCaptain: true }], autoSubs: [] }),
+      fixtures: async () => [],
+      catalog: async () => ({ players: [], teams: [] }),
+      live: async () => []
+    });
+    await runSnapshotJob(store, fpl([]));
+    expect(squadsOf).not.toHaveBeenCalled();
+    expect(await runSnapshotJob(store, fpl([row]))).toEqual({ users: 1, saved: 1, failed: 0 });
+    expect(squadsOf).toHaveBeenCalledTimes(1);
+    expect("watch" in saved[0]).toBe(false);
+    spy.mockRestore();
   });
 });

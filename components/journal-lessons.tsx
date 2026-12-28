@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { StepHeading } from "@/components/journal-pitch";
 import { useLocale } from "@/components/locale-provider";
-import type { Line, SeasonAnalysis, WeekAnalysis } from "@/lib/journal/lessons";
+import { MIN_TRANSFERS, type Line, type SeasonAnalysis, type WeekAnalysis } from "@/lib/journal/lessons";
 
 function Row({ label, children, note }: { label: string; children: ReactNode; note?: string }) {
   return (
@@ -54,7 +54,8 @@ export function WeekLessons({ analysis, benchPoints, transferCost, chip }: { ana
         <Row label={tr("평균 대비", "Against average")}>{vsAverage === null ? none : tr(`${vsAverage > 0 ? "+" : ""}${vsAverage}점`, `${vsAverage > 0 ? "+" : ""}${vsAverage} pts`)}</Row>
         <Row label={tr("주장", "Captain")}>
           {captain
-            ? tr(
+            ? (captain.vice ? tr("부주장(주장 미출전) ", "Vice-captain (captain did not play) ") : "") +
+              tr(
                 `${captain.name} ${captain.points}점 · 팀 안 최고 ${captain.bestName} ${captain.bestPoints}점 (차이 ${captain.gap}점, 배수 적용 전)`,
                 `${captain.name} ${captain.points} · top in squad ${captain.bestName} ${captain.bestPoints} (gap ${captain.gap}, before multiplier)`
               )
@@ -96,6 +97,7 @@ export function SeasonLessons({ season }: { season: SeasonAnalysis }) {
   const none = tr("기록에 없음", "Not in the record");
   const average = (value: number | null) => (value === null ? none : tr(`주당 평균 ${value}점`, `${value} a week`));
   const { captain, bench, ins, outs, hits } = season;
+  const sold = outs.count < MIN_TRANSFERS ? tr("기록이 더 쌓이면 보여 줍니다", "shown once there is more record") : average(outs.perWeek);
 
   return (
     <section aria-label={tr("시즌 교훈", "Season lessons")} className="mt-6 border-y border-[var(--border)] py-4">
@@ -110,10 +112,18 @@ export function SeasonLessons({ season }: { season: SeasonAnalysis }) {
         <Row label={tr("후보 (벤치 부스트 주 제외)", "Bench (Bench Boost weeks excluded)")}>
           {bench ? tr(`${bench.weeks}주 합계 ${bench.total}점`, `${bench.total} points over ${bench.weeks} weeks`) : none}
         </Row>
-        <Row label={tr("이적 (이후 최대 3주, 와일드카드·프리 히트 제외)", "Transfers (next 3 weeks max, no wildcard or free hit)")}>
+        <Row
+          label={tr("이적 (이후 최대 3주, 와일드카드·프리 히트 제외)", "Transfers (next 3 weeks max, no wildcard or free hit)")}
+          note={ins.count > 0 && outs.count >= MIN_TRANSFERS && !outs.samePeriod ? tr("기록된 기간이 달라 직접 비교하지 않습니다.", "The two cover different weeks, so do not compare them directly.") : undefined}
+        >
           {ins.count === 0
             ? tr("확인된 이적 없음", "No transfers found")
-            : tr(`들인 ${ins.count}명 ${average(ins.perWeek)} / 내보낸 선수 ${average(outs.perWeek)}`, `${ins.count} bought: ${average(ins.perWeek)} / sold: ${average(outs.perWeek)}`)}
+            : (
+              <>
+                <span className="block">{tr(`들인 ${ins.count}명 ${average(ins.perWeek)}`, `${ins.count} bought: ${average(ins.perWeek)}`)}</span>
+                <span className="block">{tr(`내보낸 선수 ${sold}`, `Sold: ${sold}`)}</span>
+              </>
+            )}
         </Row>
         <Row label={tr("감점", "Hits")}>{tr(`${hits.weeks}주 합계 ${hits.total}점`, `${hits.total} points over ${hits.weeks} weeks`)}</Row>
       </dl>

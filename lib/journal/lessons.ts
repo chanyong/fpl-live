@@ -16,7 +16,7 @@ export const FOLLOW_WEEKS = 3;
 
 export type WeekAnalysis = {
   vsAverage: number | null;
-  captain: { name: string; points: number; bestName: string; bestPoints: number; gap: number } | null;
+  captain: { name: string; points: number; bestName: string; bestPoints: number; gap: number; vice: boolean } | null;
   autoSubs: Array<{ in: string; inPoints: number | null; out: string }> | null;
   /** Best formation-legal XI and captain chosen knowing the results: only computable afterwards. */
   best: { points: number; diff: number; formation: string } | null;
@@ -81,7 +81,7 @@ function captainOf(snapshot: WeeklySnapshot): WeekAnalysis["captain"] {
   const captain = players.find((player) => player.multiplier > 1) ?? players.find((player) => player.isCaptain);
   if (!captain) return null;
   const best = players.reduce((top, player) => (player.points > top.points ? player : top), captain);
-  return { name: captain.name, points: captain.points, bestName: best.name, bestPoints: best.points, gap: best.points - captain.points };
+  return { name: captain.name, points: captain.points, bestName: best.name, bestPoints: best.points, gap: best.points - captain.points, vice: !captain.isCaptain };
 }
 
 function weekLessons(snapshot: WeeklySnapshot, week: Omit<WeekAnalysis, "lessons">): Line[] {
@@ -104,7 +104,7 @@ function weekLessons(snapshot: WeeklySnapshot, week: Omit<WeekAnalysis, "lessons
       ko: `주장보다 ${week.captain.gap}점 높은 선수가 팀에 있었습니다. 한 주 결과만으로는 선택을 평가하기 어려우니 여러 주의 흐름을 보세요.`,
       en: `A squad player outscored your captain by ${week.captain.gap}. One week cannot judge the choice; watch the trend.`
     });
-  } else if (week.captain && week.captain.gap === 0 && week.captain.points > 0) {
+  } else if (week.captain && week.captain.gap === 0 && week.captain.points > 0 && !week.captain.vice) {
     lines.push({
       ko: "주장이 팀 안 최고 점수였습니다. 고른 기준을 적어 두면 다음에도 쓸 수 있습니다.",
       en: "Your captain was the top scorer in the squad. Note why you picked him so you can reuse it."
@@ -112,7 +112,9 @@ function weekLessons(snapshot: WeeklySnapshot, week: Omit<WeekAnalysis, "lessons
   }
   if (lines.length === 0 && week.vsAverage !== null) {
     lines.push(
-      week.vsAverage >= 0
+      week.vsAverage === 0
+        ? { ko: "평균과 같았습니다. 급하게 바꾸기보다 흐름을 더 지켜보세요.", en: "Right on the average. No need to rush changes." }
+        : week.vsAverage > 0
         ? { ko: `평균보다 ${week.vsAverage}점 높았습니다. 급하게 바꾸기보다 흐름을 더 지켜보세요.`, en: `${week.vsAverage} above average. No need to rush changes.` }
         : { ko: `평균보다 ${-week.vsAverage}점 낮았습니다. 한 주는 운의 영향이 크니 2~3주 흐름을 보고 바꾸세요.`, en: `${-week.vsAverage} below average. One week is noisy; look at 2-3 weeks before changing.` }
     );
@@ -141,7 +143,8 @@ export function analyzeWeek(snapshot: WeeklySnapshot, byGw: Squads): WeekAnalysi
   return { ...week, lessons: weekLessons(snapshot, week) };
 }
 
-type Followed = { players: number; weeks: number; points: number };
+/** `seen` lists the recorded (transfer week, followed week) pairs, to tell whether two samples cover the same period. */
+type Followed = { players: number; weeks: number; points: number; seen: string[] };
 
 /** Average points per recorded week, or null when nothing was recorded. */
 const perWeek = (followed: Followed) => (followed.weeks > 0 ? Math.round((followed.points / followed.weeks) * 10) / 10 : null);
@@ -153,6 +156,7 @@ function follow(total: Followed, byGw: Squads, gw: number, id: number) {
     if (points === null) continue;
     weeks += 1;
     total.points += points;
+    total.seen.push(`${gw}-${next}`);
   }
   total.weeks += weeks;
   if (weeks > 0) total.players += 1;
@@ -163,7 +167,8 @@ export type SeasonAnalysis = {
   captain: { weeks: number; averageGap: number; topWeeks: number } | null;
   bench: { weeks: number; total: number } | null;
   ins: { count: number; perWeek: number | null };
-  outs: { count: number; perWeek: number | null };
+  /** `count` is the sold players with a record; `samePeriod` says whether it may be set beside `ins`. */
+  outs: { count: number; perWeek: number | null; samePeriod: boolean };
   hits: { total: number; weeks: number };
   /** False while every sample is too small to draw a lesson from. */
   enough: boolean;
@@ -174,8 +179,8 @@ export function analyzeSeason(snapshots: WeeklySnapshot[]): SeasonAnalysis {
   const byGw = new Map(snapshots.map((snapshot) => [snapshot.gw, snapshot]));
   const captains = snapshots.map(captainOf).filter((captain) => captain !== null);
   const benchWeeks = snapshots.filter((snapshot) => snapshot.chip !== "bboost");
-  const ins: Followed = { players: 0, weeks: 0, points: 0 };
-  const outs: Followed = { players: 0, weeks: 0, points: 0 };
+  const ins: Followed = { players: 0, weeks: 0, points: 0, seen: [] };
+  const outs: Followed = { players: 0, weeks: 0, points: 0, seen: [] };
   let insCount = 0;
   for (const snapshot of snapshots) {
     // Wildcard and free hit squads are rebuilt, not weekly transfer calls.
@@ -200,9 +205,10 @@ export function analyzeSeason(snapshots: WeeklySnapshot[]): SeasonAnalysis {
   const lessons: Line[] = [];
   const inAverage = perWeek(ins);
   const outAverage = perWeek(outs);
-  const transfersReady = insCount >= MIN_TRANSFERS && inAverage !== null;
+  const transfersReady = ins.players >= MIN_TRANSFERS && inAverage !== null;
+  const samePeriod = ins.seen.sort().join() === outs.seen.sort().join();
   if (transfersReady) {
-    const compare = outs.players >= MIN_TRANSFERS && outAverage !== null;
+    const compare = samePeriod && outs.players >= MIN_TRANSFERS && outAverage !== null;
     lessons.push({
       ko: `들인 선수는 주당 평균 ${inAverage}점${compare ? `, 내보낸 선수는 ${outAverage}점` : ""}이었습니다.${hits.total > 0 ? ` 감점 이적(합계 ${hits.total}점)은 몇 주 안에 되찾을 수 있는지 먼저 따져 보세요.` : " 한두 주 결과에는 운이 섞이니 흐름으로 보세요."}`,
       en: `Players you bought averaged ${inAverage} a week${compare ? `, players you sold ${outAverage}` : ""}.${hits.total > 0 ? ` Before another hit (${hits.total} points so far), ask whether it can be won back within weeks.` : " A week or two is partly luck; read the trend."}`
@@ -236,7 +242,7 @@ export function analyzeSeason(snapshots: WeeklySnapshot[]): SeasonAnalysis {
     captain,
     bench,
     ins: { count: insCount, perWeek: inAverage },
-    outs: { count: outs.players, perWeek: outAverage },
+    outs: { count: outs.players, perWeek: outAverage, samePeriod },
     hits,
     enough: transfersReady || captainReady || benchReady,
     lessons: lessons.slice(0, 3)
