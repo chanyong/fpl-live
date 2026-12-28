@@ -258,3 +258,16 @@ npm run build
 ## 일지: 자동 분석과 교훈 (issue #109)
 - 손으로 쓰던 5칸을 규칙 기반 분석(`lib/journal/lessons.ts`, AI 호출 없음)과 `내 의견` 한 칸(`journal_notes.review`)으로 바꿨다. 옛 `good/bad/plan/principles` 는 읽기 전용이고, 저장 API 는 보낸 열만 쓴다(빈 값은 옛 네 칸에 쓰지 않음).
 - 자동 저장 스냅샷에 `watch`(최근 3주 안에 팀에서 빠진 선수의 그 주 점수)를 더 담는다. 이미 받던 live 자료를 쓰므로 FPL 호출 수는 같고 DB 구조도 같다. 과거 주에는 없다(화면에 "기록에 없음").
+
+## 2026-12-28 이번 주 교훈 확장 · 이적 결과 · 놓친 고득점 선수 (#111)
+- 스냅샷에 키 `market` 하나를 더한다(`lib/journal/market.ts`): 그 주 0점이 아닌 선수 점수, 내 15명 가격·직전 점수, 포지션별 이번 주 상위 6·직전 4주 상위 6, (정기 저장분만) 남은 예산. 시험 자료 800명 기준 8KB 미만. 정기 작업의 FPL 호출 수·주기·캐시는 그대로(직전 점수는 저장해 둔 앞 주 `market.scores` 에서 읽는다).
+- 가격: 저장 시점이 그 게임위크 중이면 `now_cost - cost_change_event`(마감 때 가격 추정), 아니면 지금 가격. 화면에 어느 쪽인지 적는다. 지난 주차 채우기에서는 남은 예산이 없어 0으로 본다.
+- 교훈 고르기(`lib/journal/lessons.ts`): 그 주에 해당하는 종류를 크기순으로 2~4개, 지난주에 낸 종류는 뺀다(부주장·칩처럼 아주 큰 일은 예외). DB에 저장하지 않고 화면에서 계산한다.
+
+### 지난 주차 채우기 (운영 DB 쓰기, L2 승인 뒤. 순서대로)
+1. 병합·배포 뒤 실행한다. `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` 를 환경변수로 두고(값 출력 금지) 백업: `node scripts/journal-market.mjs backup <저장소 밖 경로>.json`. 회원 기록이 든 파일이라 저장소(공개) 안에는 쓰지 않는다.
+2. 시험 실행(쓰지 않음, FPL 호출 0): `curl -X POST -H "x-cron-secret: $JOURNAL_CRON_SECRET" "<사이트>/api/journal/snapshot?mode=market"` → `targets`(쓸 행 수 = `market` 없는 회원-주 수), `liveCalls`(게임위크 수).
+3. 쓰기: 같은 주소에 `&write=1`. 처음에는 `&limit=1` 로 한 행만 쓰고 화면을 확인한다(`&gws=1,2` 도 가능). FPL 호출은 bootstrap-static 1번(경기 일정 0번) + `event/{gw}/live` 게임위크당 1번. picks·history 는 부르지 않는다. 다시 실행해도 이미 있는 행은 건드리지 않는다.
+4. 확인: `node scripts/journal-market.mjs verify <백업>.json` → `changed: 0`, `missing: 0` 이어야 한다(`market` 밖의 값과 `saved_at` 대조). 백업 뒤 정기 작업이 새 주를 저장했으면 `now` 만 늘어난다.
+5. 되돌리기: `node scripts/journal-market.mjs undo` (대상 수만) → `undo --write`. SQL 로는 `update journal_snapshots set snapshot = snapshot - 'market' where snapshot ? 'market';`. 정기 작업이 새로 저장한 주의 `market` 도 함께 지워진다. 코드를 되돌리지 않으면 그 뒤 저장분에는 다시 생긴다. `journal_notes` 는 어느 단계에서도 건드리지 않는다.
+- #27 상세(`players`)가 없는 옛 행이 남아 있으면 `mode=backfill` 을 먼저 끝낸다(`players` 가 없는 행은 놓친 선수를 계산하지 못한다).
