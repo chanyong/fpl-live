@@ -248,7 +248,7 @@ npm run build
 
 ## 2026-12-28 예상 점수 항목별 계산 (#107, items1)
 
-- 설정 `XP_MODEL=items` 일 때만 항목별 계산(`lib/xp/items-model.ts`·`items-table.ts`). 없거나 다른 값이면 지금의 xp1(기본). 끄는 법: Railway 에서 `XP_MODEL` 을 지우고 재시작.
+- 설정 `XP_MODEL=items` 일 때만(앞뒤 공백은 무시해 `items ` 도 켜진다. 대소문자는 구분) 항목별 계산(`lib/xp/items-model.ts`·`items-table.ts`). 없거나 다른 값이면 지금의 xp1(기본). 끄는 법: Railway 에서 `XP_MODEL` 을 지우고 재시작.
 - 추가 FPL 호출: 점검이 끝난(`data_checked`) 게임위크당 1회 `/event/{gw}/live/`. 메모리에만 보관해 재시작 때 다시 받는다(끝난 주차 수만큼, 동시 4개). 한 주라도 못 받거나 8초를 넘기면 xp1 로 돌아가고 추천 기록의 방식 이름도 xp1 이 된다.
 - 지난 시즌 값은 쓰지 않는다(`lastSeason: null`, 자료 이용 조건 미확인).
 - 먼 주차(2~6주 앞) 규칙: 폼·선수 비율·팀 전력·선발 기록은 지금 값 그대로, 상대와 홈/원정만 바꾼다. 부상 표시는 첫 주에만(리그를 떠난 선수 u 는 계속 0). 두 경기 주는 경기별 값의 합, 경기 없는 주는 0.

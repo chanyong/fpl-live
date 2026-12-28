@@ -12,7 +12,7 @@ import { liveStatsSchema } from "@/lib/validators";
 import { getItemsHistory, resetItemsHistory } from "@/lib/xp/items-history";
 import { buildXpTable } from "@/lib/xp/model";
 import { assumptionsFor } from "@/lib/xp/recommend";
-import { getXpTable, resetXpTableCache } from "@/lib/xp/xp-table";
+import { getXpTable, itemsModelEnabled, resetXpTableCache } from "@/lib/xp/xp-table";
 
 // Invented clubs and players; no FPL data.
 const NOW = Date.parse("2026-09-10T00:00:00Z");
@@ -122,6 +122,8 @@ describe("on/off setting", () => {
       expect(table).toEqual(buildXpTable(base!.bootstrap, base!.fixtures, NOW));
     }
     expect(live).not.toHaveBeenCalled();
+    // Surrounding spaces are ignored, so a pasted "items " still switches it on.
+    expect(itemsModelEnabled({ XP_MODEL: " items " })).toBe(true);
   });
 });
 
