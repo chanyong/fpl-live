@@ -99,7 +99,7 @@ export function TeamRow({ teamId, nextChangeAt, onChanged }: { teamId: number | 
         {!open && (
           <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
             {teamId !== null && (
-              <Link href={`/team/${teamId}`} className="font-semibold text-[var(--accent)] underline">
+              <Link href={`/team/${teamId}`} className="-my-[11px] inline-flex min-h-11 items-center font-semibold text-[var(--accent)] underline">
                 {tr("내 팀 보기 (스쿼드·추천)", "Open my team (squad & picks)")}
               </Link>
             )}
@@ -110,7 +110,7 @@ export function TeamRow({ teamId, nextChangeAt, onChanged }: { teamId: number | 
                 setMessage(null);
               }}
               disabled={waitUntil !== null}
-              className="font-semibold text-[var(--accent)] underline disabled:no-underline disabled:opacity-60"
+              className="-my-[11px] inline-flex min-h-11 items-center font-semibold text-[var(--accent)] underline disabled:no-underline disabled:opacity-60"
             >
               {tr("팀 바꾸기", "Change team")}
             </button>

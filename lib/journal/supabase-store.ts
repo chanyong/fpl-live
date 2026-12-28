@@ -153,6 +153,11 @@ export function createSupabaseStore(env: { url: string; anonKey: string; service
       if (!response.ok) throw new Error(`snapshots read failed (${response.status})`);
       return ((await response.json()) as Array<{ gw: number }>).map((row) => row.gw);
     },
+    async squadsOf(userId) {
+      const response = await call(`/rest/v1/journal_snapshots?select=gw,starters:snapshot->starters,bench:snapshot->bench&user_id=eq.${encodeURIComponent(userId)}`, { key: env.serviceKey });
+      if (!response.ok) throw new Error(`squads read failed (${response.status})`);
+      return (await response.json()) as Array<{ gw: number; starters: number[] | null; bench: number[] | null }>;
+    },
     async snapshotsOf(userId) {
       const response = await call(`/rest/v1/journal_snapshots?select=gw,snapshot&user_id=eq.${encodeURIComponent(userId)}&order=gw.asc`, { key: env.serviceKey });
       if (!response.ok) throw new Error(`snapshots read failed (${response.status})`);

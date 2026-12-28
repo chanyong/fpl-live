@@ -107,6 +107,11 @@ export type WeeklySnapshot = {
   /** Club id -> short name, for the fixtures above. */
   teams?: Record<string, string>;
   players?: SnapshotPlayer[];
+  /**
+   * Issue #109: this week's points of players dropped from the squad in the last few saved weeks, from the same
+   * live ledger. Absent on older snapshots.
+   */
+  watch?: Array<{ id: number; name: string; points: number; minutes: number }>;
 };
 
 export type SnapshotFixture = {
@@ -126,6 +131,8 @@ export function buildWeeklySnapshot(input: {
   picks: PickRow[];
   fixtures: Array<SnapshotFixture & { event: number }>;
   detail?: SnapshotDetail;
+  /** Players of recent squads; those not picked this week are kept in `watch`. */
+  watchIds?: number[];
 }): WeeklySnapshot | null {
   const row = input.history.current.find((item) => item.event === input.gw);
   if (!row) return null;
@@ -172,8 +179,15 @@ export function buildWeeklySnapshot(input: {
   const teams: Record<string, string> = {};
   for (const id of teamIds) teams[String(id)] = clubs.get(id) ?? `#${id}`;
 
+  const picked = new Set(ordered.map((pick) => pick.element));
+  const watch = [...new Set(input.watchIds ?? [])].flatMap((id) => {
+    const ledger = live.get(id);
+    return picked.has(id) || !ledger ? [] : [{ id, name: catalog.get(id)?.name ?? `#${id}`, points: ledger.points, minutes: ledger.minutes }];
+  });
+
   return {
     ...base,
+    ...(input.watchIds ? { watch } : {}),
     viceCaptain: ordered.find((pick) => pick.isVice)?.element ?? null,
     autoSubs: detail.autoSubs,
     gwRank: row.rank ?? null,

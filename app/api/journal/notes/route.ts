@@ -14,8 +14,15 @@ export async function PUT(request: NextRequest) {
   const parsed = notesSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
 
+  // The four columns of the old journal are read-only now: an old open tab may still send them, but a blank never
+  // erases saved text. Columns that are not sent are not written at all.
+  const patch = { ...parsed.data };
+  for (const key of ["good", "bad", "plan", "principles"] as const) {
+    if (!patch[key]?.trim()) delete patch[key];
+  }
+
   try {
-    await store.saveNotes(member.user.id, member.token, parsed.data);
+    await store.saveNotes(member.user.id, member.token, patch);
   } catch {
     return NextResponse.json({ error: "save_failed" }, { status: 502 });
   }

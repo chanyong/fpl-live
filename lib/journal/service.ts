@@ -86,15 +86,27 @@ export async function runSnapshotJob(store: JournalStore, fpl: FplSource): Promi
       const due = getDueSnapshotGws(events, await store.savedGws(profile.userId));
       if (due.length === 0) continue;
       const history = await fpl.history(profile.teamId);
+      // Our own saved weeks (no FPL call), read once and only when there is a week to build. null: no `watch` this run.
+      let squads: Map<number, number[]> | null | undefined = fpl.catalog && fpl.live ? undefined : null;
       for (const gw of due) {
         try {
           // No history row (team joined mid-season or blank week): nothing to save, no picks call, not a failure.
           if (!history.current.some((row) => row.event === gw)) continue;
+          if (squads === undefined) squads = await savedSquads(store, profile);
           const { picks, autoSubs } = await fpl.picks(profile.teamId, gw);
           const detail = await loadDetail(gw, autoSubs);
-          const snapshot: WeeklySnapshot | null = buildWeeklySnapshot({ gw, history, picks, fixtures, detail });
+          const recent = squads;
+          const snapshot: WeeklySnapshot | null = buildWeeklySnapshot({
+            gw,
+            history,
+            picks,
+            fixtures,
+            detail,
+            watchIds: recent ? [1, 2, 3].flatMap((back) => recent.get(gw - back) ?? []) : undefined
+          });
           if (!snapshot) continue;
           await store.saveSnapshot(profile.userId, gw, snapshot);
+          squads?.set(gw, [...snapshot.starters, ...snapshot.bench]);
           result.saved += 1;
         } catch (error) {
           result.failed += 1;
@@ -107,6 +119,17 @@ export async function runSnapshotJob(store: JournalStore, fpl: FplSource): Promi
     }
   }
   return result;
+}
+
+/** GW -> squad ids of the member's saved weeks, or null when the read failed. */
+async function savedSquads(store: JournalStore, profile: { userId: string; teamId: number }) {
+  try {
+    const rows = await store.squadsOf(profile.userId);
+    return new Map(rows.map((row) => [row.gw, [...(row.starters ?? []), ...(row.bench ?? [])]]));
+  } catch (error) {
+    logFailure(profile.teamId, null, error);
+    return null;
+  }
 }
 
 export type BackfillOptions = {

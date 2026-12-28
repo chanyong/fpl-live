@@ -74,7 +74,7 @@ export function PrivacyContent() {
                 <td>{tr("주간 경기 리뷰 일지 (회원가입 시)", "Weekly review journal (members only)")}</td>
                 <td>
                   {tr(
-                    "이메일, 비밀번호(암호화 저장은 인증 서비스가 처리), 등록한 FPL 팀 번호와 그 팀을 바꾼 시각, 게임위크별 자동 저장 기록(점수·순위·선발·벤치·주장·이적·경기 결과), 직접 적은 일지 내용. FPL 비밀번호는 받지 않습니다.",
+                    "이메일, 비밀번호(암호화 저장은 인증 서비스가 처리), 등록한 FPL 팀 번호와 그 팀을 바꾼 시각, 게임위크별 자동 저장 기록(점수·순위·선발·벤치·주장·이적·경기 결과), 직접 적은 의견(예전에 적은 일지 포함). FPL 비밀번호는 받지 않습니다.",
                     "Email, password (stored hashed by the auth provider), the FPL team ID you registered and the time you last changed it, per-gameweek saved records (points, rank, squad, bench, captain, transfers, results) and the notes you write. We never ask for your FPL password."
                   )}
                 </td>
