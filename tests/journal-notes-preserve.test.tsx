@@ -86,7 +86,7 @@ describe("saving the opinion keeps the earlier journal (issue #109)", () => {
     }
     // Old snapshot without player detail: says so instead of guessing.
     expect(screen.getAllByText(/기록에 없음/).length).toBeGreaterThan(0);
-    expect(screen.getByText("아직 자료가 적음")).toBeTruthy();
+    expect(screen.getByText("아직 기록이 적음")).toBeTruthy();
 
     // Untouched box: nothing to save.
     expect((screen.getByRole("button", { name: "저장" }) as HTMLButtonElement).disabled).toBe(true);

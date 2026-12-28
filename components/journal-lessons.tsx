@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { StepHeading } from "@/components/journal-pitch";
 import { useLocale } from "@/components/locale-provider";
-import { MIN_TRANSFERS, type Line, type Missed, type MissedWeek, type SeasonAnalysis, type WeekAnalysis } from "@/lib/journal/lessons";
+import { MIN_TRANSFERS, type Lesson, type Missed, type Piece, type MissedWeek, type SeasonAnalysis, type WeekAnalysis } from "@/lib/journal/lessons";
 
 const POSITION: Record<number, string> = { 1: "GKP", 2: "DEF", 3: "MID", 4: "FWD" };
 
@@ -20,21 +20,63 @@ function Row({ label, children, note }: { label: string; children: ReactNode; no
   );
 }
 
-function Lessons({ title, lines, empty }: { title: string; lines: Line[]; empty: string }) {
+const GROUPS: Record<Lesson["group"], [string, string]> = { good: ["잘한 것", "Went well"], fix: ["살펴볼 것", "Worth a look"], info: ["이번 주 기록", "This week"] };
+
+/** A name and its score break together; a name too long for the line is cut, never the score. */
+function Pieces({ pieces }: { pieces: Piece[] }) {
+  return pieces.map((piece, index) =>
+    typeof piece === "string" ? (
+      piece
+    ) : (
+      <span key={index} data-unit="" className="inline-flex max-w-full items-baseline">
+        {piece.pre && <span className="shrink-0 whitespace-pre">{piece.pre}</span>}
+        <span className="min-w-0 truncate">{piece.name}</span>
+        {piece.post && <span className="shrink-0 whitespace-pre">{piece.post}</span>}
+      </span>
+    )
+  );
+}
+
+/** Conclusion, number, action; a part with nothing to say takes no line. */
+function LessonItem({ lesson, tag }: { lesson: Lesson; tag?: string }) {
+  const { tr } = useLocale();
+  const { title, value, detail, marks, action } = lesson;
+  return (
+    <li className="py-3">
+      {tag && <p className="text-caption font-semibold text-[var(--muted)]">{tag}</p>}
+      <p className="text-body-lg font-bold">{tr(title.ko, title.en)}</p>
+      {value && <p className="text-score font-bold tabular-nums">{tr(value.ko, value.en)}</p>}
+      {(detail || marks.length > 0) && (
+        <p className="text-meta text-[var(--muted)]">
+          {detail && <Pieces pieces={tr(detail.ko, detail.en)} />}
+          {marks.map((mark) => (
+            <span key={mark.en}>
+              {" "}
+              <span className="inline-block rounded-md border border-[var(--border)] px-1.5 text-caption">{tr(mark.ko, mark.en)}</span>
+            </span>
+          ))}
+        </p>
+      )}
+      {action && (
+        <p className="text-body">
+          <span aria-hidden="true">→ </span>
+          {tr(action.ko, action.en)}
+        </p>
+      )}
+    </li>
+  );
+}
+
+/** The calculated table, closed until asked for. */
+function Numbers({ children }: { children: ReactNode }) {
   const { tr } = useLocale();
   return (
-    <div className="mt-3 border-l-4 border-[var(--accent)] pl-3">
-      <p className="text-body-lg font-semibold">{title}</p>
-      {lines.length === 0 ? (
-        <p className="text-body-lg">{empty}</p>
-      ) : (
-        <ul className="space-y-1 text-body-lg">
-          {lines.map((line) => (
-            <li key={line.en}>{tr(line.ko, line.en)}</li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <details className="mt-3">
+      <summary className="min-h-11 cursor-pointer rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-body-lg font-semibold">
+        {tr("계산한 숫자 보기", "See the numbers")}
+      </summary>
+      {children}
+    </details>
   );
 }
 
@@ -93,57 +135,68 @@ export function WeekLessons({ analysis, benchPoints, transferCost, chip }: { ana
   return (
     <section aria-label={tr("자동 분석과 교훈", "Analysis and lessons")}>
       <StepHeading step={4} title={tr("자동 분석과 교훈", "Analysis and lessons")} hint={tr("저장된 기록으로만 계산했습니다", "Computed from the saved record only")} />
-      <dl className="mt-2 divide-y divide-[var(--border)]">
-        <Row label={tr("평균 대비", "Against average")}>{vsAverage === null ? none : tr(`${vsAverage > 0 ? "+" : ""}${vsAverage}점`, `${vsAverage > 0 ? "+" : ""}${vsAverage} pts`)}</Row>
-        <Row label={tr("주장", "Captain")}>
-          {captain
-            ? (captain.vice ? tr("부주장(주장 미출전) ", "Vice-captain (captain did not play) ") : "") +
-              tr(
-                `${captain.name} ${captain.points}점 · 팀 안 최고 ${captain.bestName} ${captain.bestPoints}점 (차이 ${captain.gap}점, 배수 적용 전)`,
-                `${captain.name} ${captain.points} · top in squad ${captain.bestName} ${captain.bestPoints} (gap ${captain.gap}, before multiplier)`
-              )
-            : none}
-        </Row>
-        <Row label={tr("후보와 자동 교체", "Bench and auto subs")}>
-          {tr(`후보에 남긴 점수 ${benchPoints}점`, `${benchPoints} points left on the bench`)}
-          {" · "}
-          {autoSubs === null
-            ? tr("자동 교체 기록에 없음", "auto subs not in the record")
-            : autoSubs.length === 0
-              ? tr("자동 교체 없음", "no auto subs")
-              : autoSubs.map((sub) => `${sub.out} → ${sub.in}${sub.inPoints === null ? "" : tr(` ${sub.inPoints}점`, ` ${sub.inPoints} pts`)}`).join(", ")}
-        </Row>
-        <Row
-          label={tr("결과를 알고 고른 최고 배치", "Best lineup with hindsight")}
-          note={best ? tr("뒤늦게만 알 수 있는 값입니다. 선택이 잘못됐다는 뜻은 아닙니다.", "Only knowable afterwards. It does not mean your choice was wrong.") : undefined}
-        >
-          {best ? tr(`${best.points}점 (${best.formation}) · 실제와 ${best.diff}점 차이`, `${best.points} pts (${best.formation}) · ${best.diff} more than yours`) : none}
-        </Row>
-        <Row
-          label={tr("이적 결과", "Transfer results")}
-          note={
-            transferResult
-              ? (transferResult.chip ? tr("칩을 쓴 주라 평소 이적과 나누어 봅니다. ", "A chip week, kept apart from ordinary transfers. ") : "") +
+      <h4 className="mt-3 text-body-lg font-semibold">{tr("이번 주 교훈", "This week's lesson")}</h4>
+      {analysis.lessons.length === 0 ? (
+        <p className="text-body-lg">{none}</p>
+      ) : (
+        <ul className="divide-y divide-[var(--border)]">
+          {analysis.lessons.map((lesson) => (
+            <LessonItem key={lesson.kind} lesson={lesson} tag={tr(...GROUPS[lesson.group])} />
+          ))}
+        </ul>
+      )}
+      <Numbers>
+        <dl className="mt-2 divide-y divide-[var(--border)]">
+          <Row label={tr("평균 대비", "Against average")}>{vsAverage === null ? none : tr(`${vsAverage > 0 ? "+" : ""}${vsAverage}점`, `${vsAverage > 0 ? "+" : ""}${vsAverage} pts`)}</Row>
+          <Row label={tr("주장", "Captain")}>
+            {captain
+              ? (captain.vice ? tr("부주장(주장 미출전) ", "Vice-captain (captain did not play) ") : "") +
                 tr(
-                  `이번 주 ${transferResult.inPoints}점 대 ${transferResult.outPoints}점, 감점 반영 ${signed(transferResult.net)}점`,
-                  `This week ${transferResult.inPoints} v ${transferResult.outPoints}, ${signed(transferResult.net)} after hits`
-                ) +
-                (transferResult.later ? tr(` · ${transferResult.later.weeks}주 누적 ${signed(transferResult.later.net)}점`, ` · ${signed(transferResult.later.net)} over ${transferResult.later.weeks} weeks`) : "")
-              : undefined
-          }
-        >
-          {transfers === null
-            ? none
-            : transfers.ins.length === 0
-              ? tr("이적 없음", "No transfers")
-              : tr(`들임: ${named(transfers.ins)} / 내보냄: ${named(transfers.outs)}`, `In: ${named(transfers.ins)} / Out: ${named(transfers.outs)}`)}
-          {" · "}
-          {transferCost > 0 ? tr(`감점 -${transferCost}점`, `hit -${transferCost}`) : tr("감점 없음", "no hit")}
-        </Row>
-        <MissedRow missed={missed} />
-        <Row label={tr("칩", "Chip")}>{chip ? tr(...(chips[chip] ?? [chip, chip])) : tr("사용 안 함", "None")}</Row>
-      </dl>
-      <Lessons title={tr("이번 주 교훈", "This week's lesson")} lines={analysis.lessons} empty={none} />
+                  `${captain.name} ${captain.points}점 · 팀 안 최고 ${captain.bestName} ${captain.bestPoints}점 (차이 ${captain.gap}점, 배수 적용 전)`,
+                  `${captain.name} ${captain.points} · top in squad ${captain.bestName} ${captain.bestPoints} (gap ${captain.gap}, before multiplier)`
+                )
+              : none}
+          </Row>
+          <Row label={tr("후보와 자동 교체", "Bench and auto subs")}>
+            {tr(`후보에 남긴 점수 ${benchPoints}점`, `${benchPoints} points left on the bench`)}
+            {" · "}
+            {autoSubs === null
+              ? tr("자동 교체 기록에 없음", "auto subs not in the record")
+              : autoSubs.length === 0
+                ? tr("자동 교체 없음", "no auto subs")
+                : autoSubs.map((sub) => `${sub.out} → ${sub.in}${sub.inPoints === null ? "" : tr(` ${sub.inPoints}점`, ` ${sub.inPoints} pts`)}`).join(", ")}
+          </Row>
+          <Row
+            label={tr("결과를 알고 고른 최고 배치", "Best lineup with hindsight")}
+            note={best ? tr("뒤늦게만 알 수 있는 값입니다. 선택이 잘못됐다는 뜻은 아닙니다.", "Only knowable afterwards. It does not mean your choice was wrong.") : undefined}
+          >
+            {best ? tr(`${best.points}점 (${best.formation}) · 실제와 ${best.diff}점 차이`, `${best.points} pts (${best.formation}) · ${best.diff} more than yours`) : none}
+          </Row>
+          <Row
+            label={tr("이적 결과", "Transfer results")}
+            note={
+              transferResult
+                ? (transferResult.chip ? tr("칩을 쓴 주라 평소 이적과 나누어 봅니다. ", "A chip week, kept apart from ordinary transfers. ") : "") +
+                  tr(
+                    `이번 주 ${transferResult.inPoints}점 대 ${transferResult.outPoints}점, 감점 반영 ${signed(transferResult.net)}점`,
+                    `This week ${transferResult.inPoints} v ${transferResult.outPoints}, ${signed(transferResult.net)} after hits`
+                  ) +
+                  (transferResult.later ? tr(` · ${transferResult.later.weeks}주 누적 ${signed(transferResult.later.net)}점`, ` · ${signed(transferResult.later.net)} over ${transferResult.later.weeks} weeks`) : "")
+                : undefined
+            }
+          >
+            {transfers === null
+              ? none
+              : transfers.ins.length === 0
+                ? tr("이적 없음", "No transfers")
+                : tr(`들임: ${named(transfers.ins)} / 내보냄: ${named(transfers.outs)}`, `In: ${named(transfers.ins)} / Out: ${named(transfers.outs)}`)}
+            {" · "}
+            {transferCost > 0 ? tr(`감점 -${transferCost}점`, `hit -${transferCost}`) : tr("감점 없음", "no hit")}
+          </Row>
+          <MissedRow missed={missed} />
+          <Row label={tr("칩", "Chip")}>{chip ? tr(...(chips[chip] ?? [chip, chip])) : tr("사용 안 함", "None")}</Row>
+        </dl>
+      </Numbers>
     </section>
   );
 }
@@ -160,41 +213,61 @@ export function SeasonLessons({ season }: { season: SeasonAnalysis }) {
     <section aria-label={tr("시즌 교훈", "Season lessons")} className="mt-6 border-y border-[var(--border)] py-4">
       <h2 className="text-title-lg font-semibold">{tr("시즌 교훈", "Season lessons")}</h2>
       <p className="text-meta text-[var(--muted)]">{tr(`저장된 ${season.weeks}주 기준`, `Based on ${season.weeks} saved ${season.weeks === 1 ? "week" : "weeks"}`)}</p>
-      <dl className="mt-2 grid gap-x-6 md:grid-cols-2">
-        <Row label={tr("주장 (주장 미출전 주 제외)", "Captain (weeks he did not play excluded)")}>
-          {captain
-            ? tr(`${captain.weeks}주 중 ${captain.topWeeks}주 팀 안 최고 · 평균 차이 ${captain.averageGap}점`, `Top of squad in ${captain.topWeeks} of ${weeksEn(captain.weeks)} · average gap ${captain.averageGap}`)
-            : none}
-        </Row>
-        <Row label={tr("후보 (벤치 부스트 주 제외)", "Bench (Bench Boost weeks excluded)")}>
-          {bench ? tr(`${bench.weeks}주 합계 ${bench.total}점`, `${bench.total} points over ${weeksEn(bench.weeks)}`) : none}
-        </Row>
-        <Row
-          label={tr("이적 (이후 최대 3주, 와일드카드·프리 히트 제외)", "Transfers (next 3 weeks max, no wildcard or free hit)")}
-          note={ins.count > 0 && outs.count >= MIN_TRANSFERS && !outs.samePeriod ? tr("기록된 기간이 달라 직접 비교하지 않습니다.", "The two cover different weeks, so do not compare them directly.") : undefined}
-        >
-          {ins.count === 0
-            ? tr("확인된 이적 없음", "No transfers found")
-            : (
-              <>
-                <span className="block">{tr(`들인 ${ins.count}명 ${average(ins.perWeek)}`, `${ins.count} bought: ${average(ins.perWeek)}`)}</span>
-                <span className="block">{tr(`내보낸 선수 ${sold}`, `Sold: ${sold}`)}</span>
-              </>
-            )}
-        </Row>
-        {net && <Row label={tr("이적 누적 손익 (감점 포함)", "Transfer balance (hits included)")} note={tr(`결과가 기록된 ${net.weeks}주의 이적, 각각 최대 3주까지의 점수 기준`, `Transfers from ${net.weeks} recorded ${net.weeks === 1 ? "week" : "weeks"}, each followed for up to 3 weeks`)}>{tr(`${net.total > 0 ? "+" : ""}${net.total}점`, `${net.total > 0 ? "+" : ""}${net.total} pts`)}</Row>}
-        {missed && (
-          <Row label={tr("자주 놓친 포지션", "Position you miss most")} note={tr("추정 가격으로 고른 후보 기준입니다.", "Based on candidates picked with estimated prices.")}>
-            {tr(`${positions[missed.type]} · ${missed.of}주 중 ${missed.weeks}주`, `${positions[missed.type]} · ${missed.weeks} of ${weeksEn(missed.of)}`)}
+      <div className="mt-3 grid gap-x-6 md:grid-cols-2">
+        {(["good", "fix"] as const).map((group) => {
+          const lessons = season.lessons.filter((lesson) => lesson.group === group);
+          if (lessons.length === 0) return null;
+          return (
+            <div key={group}>
+              <h3 className="border-b border-[var(--text)] text-title font-semibold">{tr(...GROUPS[group])}</h3>
+              <ul className="divide-y divide-[var(--border)]">
+                {lessons.map((lesson) => (
+                  <LessonItem key={lesson.kind} lesson={lesson} />
+                ))}
+              </ul>
+            </div>
+          );
+        })}
+      </div>
+      <ul className="divide-y divide-[var(--border)] border-t border-[var(--border)] empty:hidden">
+        {season.lessons
+          .filter((lesson) => lesson.group === "info")
+          .map((lesson) => (
+            <LessonItem key={lesson.kind} lesson={lesson} />
+          ))}
+      </ul>
+      <Numbers>
+        <dl className="mt-2 grid gap-x-6 md:grid-cols-2">
+          <Row label={tr("주장 (주장 미출전 주 제외)", "Captain (weeks he did not play excluded)")}>
+            {captain
+              ? tr(`${captain.weeks}주 중 ${captain.topWeeks}주 팀 안 최고 · 평균 차이 ${captain.averageGap}점`, `Top of squad in ${captain.topWeeks} of ${weeksEn(captain.weeks)} · average gap ${captain.averageGap}`)
+              : none}
           </Row>
-        )}
-        <Row label={tr("감점", "Hits")}>{tr(`${hits.weeks}주 합계 ${hits.total}점`, `${hits.total} points over ${weeksEn(hits.weeks)}`)}</Row>
-      </dl>
-      <Lessons
-        title={tr("교훈", "Lessons")}
-        lines={season.lessons}
-        empty={season.enough ? tr("뚜렷하게 바꿀 점은 보이지 않습니다.", "Nothing stands out to change.") : tr("아직 자료가 적음", "Not enough data yet")}
-      />
+          <Row label={tr("후보 (벤치 부스트 주 제외)", "Bench (Bench Boost weeks excluded)")}>
+            {bench ? tr(`${bench.weeks}주 합계 ${bench.total}점`, `${bench.total} points over ${weeksEn(bench.weeks)}`) : none}
+          </Row>
+          <Row
+            label={tr("이적 (이후 최대 3주, 와일드카드·프리 히트 제외)", "Transfers (next 3 weeks max, no wildcard or free hit)")}
+            note={ins.count > 0 && outs.count >= MIN_TRANSFERS && !outs.samePeriod ? tr("기록된 기간이 달라 직접 비교하지 않습니다.", "The two cover different weeks, so do not compare them directly.") : undefined}
+          >
+            {ins.count === 0
+              ? tr("확인된 이적 없음", "No transfers found")
+              : (
+                <>
+                  <span className="block">{tr(`들인 ${ins.count}명 ${average(ins.perWeek)}`, `${ins.count} bought: ${average(ins.perWeek)}`)}</span>
+                  <span className="block">{tr(`내보낸 선수 ${sold}`, `Sold: ${sold}`)}</span>
+                </>
+              )}
+          </Row>
+          {net && <Row label={tr("이적 누적 손익 (감점 포함)", "Transfer balance (hits included)")} note={tr(`결과가 기록된 ${net.weeks}주의 이적, 각각 최대 3주까지의 점수 기준`, `Transfers from ${net.weeks} recorded ${net.weeks === 1 ? "week" : "weeks"}, each followed for up to 3 weeks`)}>{tr(`${net.total > 0 ? "+" : ""}${net.total}점`, `${net.total > 0 ? "+" : ""}${net.total} pts`)}</Row>}
+          {missed && (
+            <Row label={tr("자주 놓친 포지션", "Position you miss most")} note={tr("추정 가격으로 고른 후보 기준입니다.", "Based on candidates picked with estimated prices.")}>
+              {tr(`${positions[missed.type]} · ${missed.of}주 중 ${missed.weeks}주`, `${positions[missed.type]} · ${missed.weeks} of ${weeksEn(missed.of)}`)}
+            </Row>
+          )}
+          <Row label={tr("감점", "Hits")}>{tr(`${hits.weeks}주 합계 ${hits.total}점`, `${hits.total} points over ${weeksEn(hits.weeks)}`)}</Row>
+        </dl>
+      </Numbers>
     </section>
   );
 }
